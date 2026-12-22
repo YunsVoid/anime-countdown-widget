@@ -1152,7 +1152,6 @@ private fun SliderRow(
                 onFinished(local)
             }
         )
-      }
     }
 }
 
