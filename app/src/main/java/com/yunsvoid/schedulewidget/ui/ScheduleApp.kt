@@ -1,6 +1,9 @@
 package com.yunsvoid.schedulewidget.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,6 +108,7 @@ import com.yunsvoid.schedulewidget.domain.expiredEvents
 import com.yunsvoid.schedulewidget.domain.occursOn
 import com.yunsvoid.schedulewidget.domain.todayTitle
 import com.yunsvoid.schedulewidget.domain.upcomingCountdowns
+import com.yunsvoid.schedulewidget.widget.ScheduleWidgetReceiver
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -118,6 +122,14 @@ fun ScheduleApp(
     val events by viewModel.events.collectAsState()
     val widgetSettings by viewModel.widgetSettings.collectAsState()
     val backgroundVersion by viewModel.backgroundVersion.collectAsState()
+    val message by viewModel.message.collectAsState()
+    val appContext = LocalContext.current
+    LaunchedEffect(message) {
+        message?.let {
+            Toast.makeText(appContext, it, Toast.LENGTH_SHORT).show()
+            viewModel.consumeMessage()
+        }
+    }
     val today = remember { LocalDate.now() }
 
     var selectedDate by remember { mutableStateOf(today) }
@@ -261,12 +273,42 @@ private fun HomePage(
     ) {
         item {
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = "倒计时 ♪",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            val context = LocalContext.current
+            val pinSupported = remember {
+                AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
+            }
+            var pinFailed by rememberSaveable { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "倒计时 ♪",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = {
+                        val manager = AppWidgetManager.getInstance(context)
+                        val ok = pinSupported && manager.requestPinAppWidget(
+                            ComponentName(context, ScheduleWidgetReceiver::class.java),
+                            null,
+                            null
+                        )
+                        pinFailed = !ok
+                    },
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text("添加到桌面", fontSize = 13.sp)
+                }
+            }
+            if (!pinSupported || pinFailed) {
+                Text(
+                    text = "长按桌面空白处 → 小部件 → 日程小部件",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
         }
         item {
             MonthCalendarCard(

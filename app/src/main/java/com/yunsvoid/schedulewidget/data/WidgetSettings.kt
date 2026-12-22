@@ -7,7 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.Matrix
 import android.graphics.RectF
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import com.yunsvoid.schedulewidget.domain.CountdownStyle
@@ -79,7 +81,7 @@ object RowStyle {
 data class WidgetSettingsData(
     val hasCustomBackground: Boolean = false,
     /** Mask over the background image, 0f..0.8f, baked into bitmap. */
-    val overlayAlpha: Float = 0.35f,
+    val overlayAlpha: Float = 0.2f,
     /** Background image blur, 0f..1f, baked via downscale/upscale. */
     val blurAmount: Float = 0f,
     val themePreset: String = ThemePresets.SAKURA,
@@ -120,7 +122,7 @@ object WidgetSettings {
         return WidgetSettingsData(
             hasCustomBackground = p.getBoolean("has_custom_background", false) &&
                 backgroundFile(context).exists(),
-            overlayAlpha = p.getFloat("overlay_alpha", 0.35f).coerceIn(0f, 0.8f),
+            overlayAlpha = p.getFloat("overlay_alpha", 0.2f).coerceIn(0f, 0.8f),
             blurAmount = p.getFloat("blur_amount", 0f).coerceIn(0f, 1f),
             themePreset = p.getString("theme_preset", ThemePresets.SAKURA) ?: ThemePresets.SAKURA,
             widgetOpacity = p.getFloat("widget_opacity", 1f).coerceIn(0.3f, 1f),
@@ -177,8 +179,10 @@ object WidgetSettings {
  */
 object WidgetBackgroundImage {
 
-    private const val MAX_STORED_WIDTH = 900
-    private const val MAX_WIDGET_WIDTH = 680
+    private const val MAX_STORED_WIDTH = 720
+    // RemoteViews payloads share a ~1MB binder transaction; a 480px
+    // wide ARGB bitmap (~0.6MB) stays safely under it on HyperOS etc.
+    private const val MAX_WIDGET_WIDTH = 480
     private const val JPEG_QUALITY = 82
 
     /** Returns true on success. Call from a background dispatcher. */
@@ -190,12 +194,26 @@ object WidgetBackgroundImage {
             } ?: return false
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
 
+            // Portrait photos often carry EXIF rotation; without applying
+            // it the image lands sideways and gets cropped away.
+            val orientation = try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    ExifInterface(input).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (e: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= MAX_STORED_WIDTH) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+            val rawDecoded = context.contentResolver.openInputStream(uri)?.use { input ->
                 BitmapFactory.decodeStream(input, null, options)
             } ?: return false
+            val decoded = applyExifOrientation(rawDecoded, orientation)
 
             val scaled = if (decoded.width > MAX_STORED_WIDTH) {
                 val ratio = MAX_STORED_WIDTH.toFloat() / decoded.width
@@ -209,7 +227,8 @@ object WidgetBackgroundImage {
                 scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             }
             if (scaled !== decoded) scaled.recycle()
-            decoded.recycle()
+            if (decoded !== rawDecoded) decoded.recycle()
+            rawDecoded.recycle()
             true
         } catch (e: Exception) {
             false
@@ -228,6 +247,29 @@ object WidgetBackgroundImage {
         return back
     }
 
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f); matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f); matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return try {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } catch (e: Exception) {
+            bitmap
+        }
+    }
+
     fun loadForWidget(context: Context, settings: WidgetSettingsData): Bitmap? {
         if (!settings.hasCustomBackground) return null
         val file = WidgetSettings.backgroundFile(context)
@@ -240,12 +282,20 @@ object WidgetBackgroundImage {
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
 
-            val targetRatio = 1.5f
-            val cropped = if (decoded.width.toFloat() / decoded.height < targetRatio) {
-                val cropHeight = (decoded.width / targetRatio).toInt().coerceAtLeast(1)
-                val top = (decoded.height - cropHeight) / 2
-                Bitmap.createBitmap(decoded, 0, top, decoded.width, cropHeight)
+            val downscaled = if (decoded.width > MAX_WIDGET_WIDTH) {
+                val ratio = MAX_WIDGET_WIDTH.toFloat() / decoded.width
+                Bitmap.createScaledBitmap(
+                    decoded, MAX_WIDGET_WIDTH,
+                    max(1, (decoded.height * ratio).toInt()), true
+                )
             } else decoded
+
+            val targetRatio = 1.5f
+            val cropped = if (downscaled.width.toFloat() / downscaled.height < targetRatio) {
+                val cropHeight = (downscaled.width / targetRatio).toInt().coerceAtLeast(1)
+                val top = (downscaled.height - cropHeight) / 2
+                Bitmap.createBitmap(downscaled, 0, top, downscaled.width, cropHeight)
+            } else downscaled
 
             val softened = blurred(cropped, settings.blurAmount)
 
@@ -285,7 +335,8 @@ object WidgetBackgroundImage {
             canvas.drawColor(maskColor)
 
             if (softened !== cropped) softened.recycle()
-            if (cropped !== decoded) cropped.recycle()
+            if (cropped !== downscaled) cropped.recycle()
+            if (downscaled !== decoded) downscaled.recycle()
             decoded.recycle()
             result
         } catch (e: Exception) {
