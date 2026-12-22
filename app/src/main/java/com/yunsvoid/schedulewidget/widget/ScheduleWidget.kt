@@ -50,7 +50,6 @@ import com.yunsvoid.schedulewidget.data.WidgetSettingsData
 import com.yunsvoid.schedulewidget.domain.CountdownItem
 import com.yunsvoid.schedulewidget.domain.countdownLabel
 import com.yunsvoid.schedulewidget.domain.dateLabel
-import com.yunsvoid.schedulewidget.domain.todayTitle
 import com.yunsvoid.schedulewidget.domain.upcomingCountdowns
 import com.yunsvoid.schedulewidget.domain.weekdayLabel
 import java.time.LocalDate
@@ -119,8 +118,10 @@ private class WidgetPalette(
         else -> if (lightText) preset.brightAccent else preset.accent
     }
     val accent = ColorProvider(accentColor)
-    val birthdayBg: Color =
-        if (lightText) Color(0x59F28BA8) else Color(0xE6FFDCE9)
+    /** Theme accent drives plus button + birthday capsule. */
+    val themeAccent: Color =
+        if (lightText) preset.brightAccent else preset.accent
+    val birthdayBg: Color = themeAccent.copy(alpha = if (lightText) 0.35f else 0.25f)
     val capsuleBg: Color =
         if (lightText) Color(0x29FFFFFF) else Color(0xB3FFFFFF)
     val background: Color = if (lightText) {
@@ -243,7 +244,7 @@ private fun WidgetContent(
                         Box(
                             modifier = GlanceModifier
                                 .size(36.dp)
-                                .background(palette.accentColor)
+                                .background(palette.themeAccent)
                                 .cornerRadius(18.dp)
                                 .clickable(actionStartActivity(openAddIntent)),
                             contentAlignment = Alignment.Center
@@ -319,7 +320,12 @@ private fun CountdownRow(
         item.isToday && event.isBirthday && !compact -> "全天"
         else -> countdownLabel(item.daysUntil, settings.countdownStyle)
     }
-    val title = if (item.isToday) todayTitle(event) else event.title
+    val baseTitle = event.title.trim().ifEmpty {
+            if (event.isBirthday) "生日" else "事项"
+        }
+        val title = if (item.isToday && event.isBirthday) {
+            "今天是$baseTitle"
+        } else baseTitle
     val capsule = settings.rowStyle == RowStyle.CAPSULE || event.isBirthday
 
     var rowModifier = GlanceModifier.fillMaxWidth()

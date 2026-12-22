@@ -1,6 +1,10 @@
 package com.yunsvoid.schedulewidget.ui
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.ComponentName
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -13,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,9 +71,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +97,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +117,7 @@ import com.yunsvoid.schedulewidget.data.ScheduleEvent
 import com.yunsvoid.schedulewidget.data.WidgetSettings
 import com.yunsvoid.schedulewidget.data.WidgetSettingsData
 import com.yunsvoid.schedulewidget.domain.CountdownItem
+import com.yunsvoid.schedulewidget.domain.CropMath
 import com.yunsvoid.schedulewidget.domain.CountdownStyle
 import com.yunsvoid.schedulewidget.domain.weekdayLabel
 import com.yunsvoid.schedulewidget.domain.countdownLabel
@@ -115,7 +125,6 @@ import com.yunsvoid.schedulewidget.domain.dateLabel
 import com.yunsvoid.schedulewidget.domain.daysBetween
 import com.yunsvoid.schedulewidget.domain.expiredEvents
 import com.yunsvoid.schedulewidget.domain.occursOn
-import com.yunsvoid.schedulewidget.domain.todayTitle
 import com.yunsvoid.schedulewidget.domain.upcomingCountdowns
 import com.yunsvoid.schedulewidget.widget.ScheduleWidgetReceiver
 import java.time.Instant
@@ -163,7 +172,12 @@ fun ScheduleApp(
     val expired = remember(events, today) { expiredEvents(events, today) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val cropSource by viewModel.cropSource.collectAsState()
 
+    CompositionLocalProvider(
+        LocalAccent provides widgetSettings.preset.brightAccent,
+        LocalAccentDeep provides widgetSettings.preset.accent
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Bundled artwork background, focal point shifted up so the
         // character's face stays visible above the cards.
@@ -226,7 +240,7 @@ fun ScheduleApp(
                         editorInitialDate = selectedDate
                         showEditor = true
                     },
-                    containerColor = Color(0xFFE87A9C).copy(alpha = 0.88f),
+                    containerColor = LocalAccentDeep.current.copy(alpha = 0.92f),
                     contentColor = Color.White,
                     shape = CircleShape
                 ) {
@@ -272,7 +286,8 @@ fun ScheduleApp(
                     backgroundVersion = backgroundVersion,
                     countdowns = countdowns,
                     today = today,
-                    onPickImage = { uri -> viewModel.setWidgetBackground(uri) },
+                    onPickImage = { uri -> viewModel.beginCropFromUri(uri) },
+                    onRecrop = { viewModel.beginRecrop() },
                     onClearImage = { viewModel.clearWidgetBackground() },
                     onUpdate = { transform -> viewModel.updateWidgetSettings(transform) },
                     onUpdateLive = { transform -> viewModel.updateWidgetSettingsLive(transform) }
@@ -282,7 +297,20 @@ fun ScheduleApp(
     }
     }
 
+    if (cropSource != null) {
+        CropOverlay(
+            bitmap = cropSource!!,
+            onCancel = { viewModel.cancelCrop() },
+            onConfirm = { left, top, w, h -> viewModel.applyCrop(left, top, w, h) }
+        )
+    }
+    } // CompositionLocalProvider
+
     if (showEditor) {
+      CompositionLocalProvider(
+        LocalAccent provides widgetSettings.preset.brightAccent,
+        LocalAccentDeep provides widgetSettings.preset.accent
+      ) {
         EventEditorDialog(
             existing = editingEvent,
             initialDate = editorInitialDate,
@@ -311,9 +339,10 @@ private fun GlassCard(
     bgColor: Color = GlassDark,
     content: @Composable () -> Unit
 ) {
+    // No drop shadow: through the translucent glass it showed up
+    // as a hard-edged inner rectangle on HyperOS.
     Box(
         modifier = modifier
-            .shadow(6.dp, shape)
             .clip(shape)
             .background(bgColor.copy(alpha = bgAlpha))
             .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
@@ -335,7 +364,7 @@ private fun NavCapsuleItem(
                 .size(58.dp)
                 .clip(CircleShape)
                 .background(
-                    if (selected) Color(0xFFF28BA8).copy(alpha = 0.5f)
+                    if (selected) LocalAccentDeep.current.copy(alpha = 0.55f)
                     else Color.Transparent
                 )
                 .then(
@@ -363,7 +392,7 @@ private fun NavCapsuleItem(
 private fun glassChipColors() = FilterChipDefaults.filterChipColors(
     containerColor = Color.White.copy(alpha = 0.12f),
     labelColor = Color.White,
-    selectedContainerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+    selectedContainerColor = LocalAccentDeep.current.copy(alpha = 0.6f),
     selectedLabelColor = Color.White
 )
 
@@ -378,7 +407,7 @@ private fun glassChipBorder(selected: Boolean) = FilterChipDefaults.filterChipBo
 @Composable
 private fun glassSwitchColors() = SwitchDefaults.colors(
     checkedThumbColor = Color.White,
-    checkedTrackColor = Color(0xFFF28BA8).copy(alpha = 0.75f),
+    checkedTrackColor = LocalAccentDeep.current.copy(alpha = 0.8f),
     checkedBorderColor = Color.White.copy(alpha = 0.5f),
     uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
     uncheckedTrackColor = Color.White.copy(alpha = 0.22f),
@@ -391,18 +420,24 @@ private fun glassFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedTextColor = Color.White,
     focusedContainerColor = Color.White.copy(alpha = 0.1f),
     unfocusedContainerColor = Color.White.copy(alpha = 0.08f),
-    focusedBorderColor = AccentPink,
+    focusedBorderColor = LocalAccent.current,
     unfocusedBorderColor = Color.White.copy(alpha = 0.4f),
-    focusedLabelColor = AccentPink,
+    focusedLabelColor = LocalAccent.current,
     unfocusedLabelColor = TextSub,
-    cursorColor = AccentPink,
+    cursorColor = LocalAccent.current,
     focusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
     unfocusedPlaceholderColor = Color.White.copy(alpha = 0.5f)
 )
 
-/** Manual add-to-desktop steps, shown when one-tap pin is unavailable. */
+/**
+ * Add-to-desktop guidance. HyperOS silently drops the pin request
+ * unless the app holds the "create shortcut" permission, and often
+ * shows no confirmation at all, so never promise a system popup:
+ * try the request, then always show this guide.
+ */
 @Composable
 private fun PinHelpDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
@@ -420,22 +455,49 @@ private fun PinHelpDialog(onDismiss: () -> Unit) {
                     fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White
                 )
                 Text(
-                    "你的桌面不支持一键添加，手动加一下就好：",
+                    "如果桌面没弹出确认框，多半是没开「创建快捷方式」权限：",
+                    fontSize = 14.sp, color = TextSub
+                )
+                Button(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + context.packageName)
+                                )
+                            )
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context, "打不开设置页，去系统设置里找本应用吧",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LocalAccentDeep.current.copy(alpha = 0.6f),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("去开启权限", fontWeight = FontWeight.SemiBold) }
+                Text(
+                    "在设置页里找到「创建快捷方式」或「桌面快捷方式」打开，再回来点一次。也可以手动添加：",
                     fontSize = 14.sp, color = TextSub
                 )
                 listOf(
                     "1. 回到桌面，长按空白处",
-                    "2. 点「小部件」或「窗口小工具」",
-                    "3. 找到「倒计时小部件」",
-                    "4. 长按把它拖到桌面上，大小可以再拉伸"
+                    "2. 点「小部件」→「全部应用」",
+                    "3. 拉到底「安卓小部件」，找「倒计时小部件」",
+                    "4. 长按拖到桌面，大小可以再拉伸"
                 ).forEach { step ->
                     Text(step, fontSize = 15.sp, color = Color.White)
                 }
-                Button(
+                OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+                    colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color.White
                     ),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
@@ -484,32 +546,39 @@ private fun HomePage(
                 )
                 Button(
                     onClick = {
-                        // Never silent: HyperOS often reports pin as
-                        // unsupported or returns false with no UI.
-                        val ok = try {
-                            pinSupported && AppWidgetManager.getInstance(context)
-                                .requestPinAppWidget(
-                                    ComponentName(
-                                        context, ScheduleWidgetReceiver::class.java
-                                    ),
-                                    null,
-                                    null
+                        // Try the one-tap request (with success
+                        // callback), but HyperOS may silently drop
+                        // it without the shortcut permission and show
+                        // nothing. Always open the guide; never claim
+                        // a system popup is coming.
+                        try {
+                            if (pinSupported) {
+                                val callback = PendingIntent.getBroadcast(
+                                    context, 0,
+                                    Intent(context, ScheduleWidgetReceiver::class.java)
+                                        .setAction(
+                                            AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                                        ),
+                                    PendingIntent.FLAG_UPDATE_CURRENT or
+                                        PendingIntent.FLAG_IMMUTABLE
                                 )
+                                AppWidgetManager.getInstance(context)
+                                    .requestPinAppWidget(
+                                        ComponentName(
+                                            context, ScheduleWidgetReceiver::class.java
+                                        ),
+                                        null,
+                                        callback
+                                    )
+                            }
                         } catch (e: Exception) {
-                            false
+                            // guide below covers it
                         }
-                        if (ok) {
-                            Toast.makeText(
-                                context, "已请求添加，请在系统弹窗里确认",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            showPinHelp = true
-                        }
+                        showPinHelp = true
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.5f),
+                        containerColor = LocalAccentDeep.current.copy(alpha = 0.55f),
                         contentColor = Color.White
                     ),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
@@ -667,11 +736,11 @@ private fun MonthCalendarCard(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isSelected) Color(0xFFF28BA8) else Color.Transparent
+                                            if (isSelected) LocalAccentDeep.current else Color.Transparent
                                         )
                                         .then(
                                             if (isToday && !isSelected) {
-                                                Modifier.border(1.5.dp, AccentPink, CircleShape)
+                                                Modifier.border(1.5.dp, LocalAccent.current, CircleShape)
                                             } else {
                                                 Modifier
                                             }
@@ -689,7 +758,7 @@ private fun MonthCalendarCard(
                                         },
                                         color = when {
                                             isSelected -> Color.White
-                                            isToday -> AccentPink
+                                            isToday -> LocalAccent.current
                                             else -> MaterialTheme.colorScheme.onSurface
                                         }
                                     )
@@ -699,7 +768,7 @@ private fun MonthCalendarCard(
                                                 .size(5.dp)
                                                 .clip(CircleShape)
                                                 .background(
-                                                    if (isSelected) Color.White else AccentPink
+                                                    if (isSelected) Color.White else LocalAccent.current
                                                 )
                                         )
                                     }
@@ -711,6 +780,16 @@ private fun MonthCalendarCard(
             }
         }
     }
+}
+
+/** Never a blank title row: fall back to the type name. */
+private fun displayTitle(event: ScheduleEvent, isToday: Boolean): String {
+    val base = event.title.trim().ifEmpty {
+        if (event.isBirthday) "生日" else "事项"
+    }
+    return if (isToday) {
+        if (event.isBirthday) "今天是$base" else base
+    } else base
 }
 
 @Composable
@@ -744,10 +823,10 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (item.isToday) todayTitle(event) else event.title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = displayTitle(event, item.isToday),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -770,7 +849,7 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
                 text = countdownLabel(item.daysUntil, settings.countdownStyle),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isBirthday) AccentPink else eventColor(event.color)
+                color = if (isBirthday) LocalAccent.current else eventColor(event.color)
             )
         }
     }
@@ -799,10 +878,10 @@ private fun ExpiredCard(event: ScheduleEvent, today: LocalDate, onClick: () -> U
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = event.title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = displayTitle(event, false),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -891,7 +970,7 @@ private fun SliderRow(
             )
             Text(
                 text = format(local),
-                color = AccentPink,
+                color = LocalAccent.current,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -908,6 +987,7 @@ private fun SliderRow(
                 onFinished(local)
             }
         )
+      }
     }
 }
 
@@ -970,7 +1050,7 @@ private fun GlassSlider(
                 .width(maxWidth * fraction)
                 .height(6.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color(0xFFF28BA8))
+                .background(LocalAccentDeep.current)
         )
         // Thumb
         Box(
@@ -979,7 +1059,7 @@ private fun GlassSlider(
                 .size(24.dp)
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
-                .background(Color(0xFFFF9EBB))
+                .background(LocalAccent.current)
                 .border(2.dp, Color.White, CircleShape)
         )
     }
@@ -1036,6 +1116,7 @@ private fun CustomizePage(
     countdowns: List<CountdownItem>,
     today: LocalDate,
     onPickImage: (android.net.Uri) -> Unit,
+    onRecrop: () -> Unit,
     onClearImage: () -> Unit,
     onUpdate: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit,
     onUpdateLive: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit
@@ -1173,7 +1254,7 @@ private fun CustomizePage(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFF28BA8))
+                                        .background(LocalAccentDeep.current)
                                 ) {
                                     Text("+", color = Color.White, fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold)
@@ -1195,7 +1276,7 @@ private fun CustomizePage(
                             label = countdownLabel(19, settings.countdownStyle),
                             settings = settings, textColor = previewText,
                             subColor = previewSub, labelColor = countdownColor,
-                            capsuleBg = Color(0x59F28BA8)
+                            capsuleBg = LocalAccent.current.copy(alpha = 0.35f)
                         )
                         PreviewRow(
                             title = "📝 交周报", date = "12月28日",
@@ -1208,13 +1289,13 @@ private fun CustomizePage(
                         previewItems.forEach { item ->
                             PreviewRow(
                                 title = (item.event.displayIcon + " " +
-                                    if (item.isToday) todayTitle(item.event) else item.event.title).trim(),
+                                    displayTitle(item.event, item.isToday)).trim(),
                                 date = dateLabel(item.occurrenceDate, today),
                                 label = countdownLabel(item.daysUntil, settings.countdownStyle),
                                 settings = settings, textColor = previewText,
                                 subColor = previewSub, labelColor = countdownColor,
                                 capsuleBg = if (item.event.isBirthday) {
-                                    Color(0x59F28BA8)
+                                    LocalAccent.current.copy(alpha = 0.35f)
                                 } else if (lightText) {
                                     Color(0x29FFFFFF)
                                 } else {
@@ -1233,7 +1314,7 @@ private fun CustomizePage(
         ) {
             item {
                 SettingGroup("背景", bgExpanded, { bgExpanded = !bgExpanded }) {
-            SectionLabel("小部件主题色（倒计时数字和按钮颜色）")
+            SectionLabel("主题色（软件和小部件一起变）")
             ChipChoices(
                 options = ThemePresets.ALL.map { it.key to it.label },
                 selected = settings.themePreset,
@@ -1250,14 +1331,14 @@ private fun CustomizePage(
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.5f),
+                        containerColor = LocalAccentDeep.current.copy(alpha = 0.55f),
                         contentColor = Color.White
                     ),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                     modifier = Modifier.weight(1f)
                 ) { Text("选择背景图", fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(
-                    onClick = onClearImage,
+                    onClick = onRecrop,
                     enabled = settings.hasCustomBackground,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -1271,7 +1352,13 @@ private fun CustomizePage(
                         )
                     ),
                     modifier = Modifier.weight(1f)
-                ) { Text("恢复默认背景") }
+                ) { Text("重新裁剪") }
+            }
+            if (settings.hasCustomBackground) {
+                TextButton(
+                    onClick = onClearImage,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("恢复默认背景", color = TextSub) }
             }
             SliderRow(
                 label = "遮罩浓度", value = settings.overlayAlpha,
@@ -1386,6 +1473,201 @@ private fun CustomizePage(
     }
 }
 
+/**
+ * Full-screen crop screen: drag / pinch the image under a fixed
+ * frame to choose exactly which part the widget shows (long images
+ * no longer get center-cropped behind the user's back).
+ */
+@Composable
+private fun CropOverlay(
+    bitmap: android.graphics.Bitmap,
+    onCancel: () -> Unit,
+    onConfirm: (left: Int, top: Int, width: Int, height: Int) -> Unit
+) {
+    val accent = LocalAccent.current
+    val accentDeep = LocalAccentDeep.current
+    val aspects = listOf(
+        "4×2" to 2f, "2×1" to 2.4f, "1×1" to 1f,
+        "自由" to (bitmap.width.toFloat() / bitmap.height)
+    )
+    var aspectLabel by remember(bitmap) { mutableStateOf("4×2") }
+    val aspect = aspects.first { it.first == aspectLabel }.second
+    var scale by remember(bitmap, aspectLabel) { mutableFloatStateOf(1f) }
+    var frameWPx by remember { mutableFloatStateOf(640f) }
+    var frameHPx by remember { mutableFloatStateOf(320f) }
+    var offsetX by remember(bitmap, aspectLabel) { mutableFloatStateOf(0f) }
+    var offsetY by remember(bitmap, aspectLabel) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF1E1218).copy(alpha = 0.97f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            Text(
+                "选择显示范围", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "拖动图片、双指缩放，框里就是小部件显示的部分",
+                fontSize = 13.sp, color = TextSub
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                aspects.forEach { (label, _) ->
+                    FilterChip(
+                        selected = aspectLabel == label,
+                        onClick = { aspectLabel = label },
+                        label = { Text(label) },
+                        colors = glassChipColors(),
+                        border = glassChipBorder(aspectLabel == label)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                val density = LocalDensity.current
+                val maxFrameW = with(density) { maxWidth.toPx() }
+                val maxFrameH = with(density) { maxHeight.toPx() }
+                var frameW = maxFrameW
+                var frameH = frameW / aspect
+                if (frameH > maxFrameH) {
+                    frameH = maxFrameH
+                    frameW = frameH * aspect
+                }
+                SideEffect {
+                    frameWPx = frameW
+                    frameHPx = frameH
+                }
+                val (coverW, coverH) = CropMath.coverSize(
+                    bitmap.width, bitmap.height, frameW, frameH
+                )
+                val dispW = coverW * scale
+                val dispH = coverH * scale
+                val frameWDp = with(density) { frameW.toDp() }
+                val frameHDp = with(density) { frameH.toDp() }
+
+                Box(
+                    modifier = Modifier
+                        .size(frameWDp, frameHDp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .pointerInput(bitmap, aspectLabel) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = CropMath.clampScale(scale * zoom)
+                                val (cx, cy) = CropMath.clampOffset(
+                                    offsetX + pan.x, offsetY + pan.y,
+                                    bitmap.width, bitmap.height,
+                                    frameW, frameH, scale
+                                )
+                                offsetX = cx
+                                offsetY = cy
+                            }
+                        }
+                ) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "待裁剪的背景图",
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .size(
+                                with(density) { dispW.toDp() },
+                                with(density) { dispH.toDp() }
+                            )
+                            .offset(
+                                x = with(density) {
+                                    ((frameW - dispW) / 2f + offsetX).toDp()
+                                },
+                                y = with(density) {
+                                    ((frameH - dispH) / 2f + offsetY).toDp()
+                                }
+                            )
+                    )
+                    // Frame rim so the visible region reads clearly.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(2.dp, accent, RoundedCornerShape(20.dp))
+                    )
+                }
+                // Dim everything outside the frame.
+                // (Drawn as four bars around the centered frame.)
+                val sideW = ((maxWidth - frameWDp) / 2).coerceAtLeast(0.dp)
+                val sideH = ((maxHeight - frameHDp) / 2).coerceAtLeast(0.dp)
+                if (sideH > 0.dp) {
+                    Box(
+                        Modifier.fillMaxWidth().height(sideH)
+                            .align(Alignment.TopCenter)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().height(sideH)
+                            .align(Alignment.BottomCenter)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    )
+                }
+                if (sideW > 0.dp) {
+                    Box(
+                        Modifier.width(sideW).height(frameHDp)
+                            .align(Alignment.CenterStart)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    )
+                    Box(
+                        Modifier.width(sideW).height(frameHDp)
+                            .align(Alignment.CenterEnd)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.weight(1f)
+                ) { Text("取消") }
+                Button(
+                    onClick = {
+                        val (cx, cy) = CropMath.clampOffset(
+                            offsetX, offsetY, bitmap.width, bitmap.height,
+                            frameWPx, frameHPx, scale
+                        )
+                        val rect = CropMath.cropRect(
+                            bitmap.width, bitmap.height, frameWPx, frameHPx,
+                            scale, cx, cy
+                        )
+                        onConfirm(rect.left, rect.top, rect.width, rect.height)
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentDeep.copy(alpha = 0.85f),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.weight(1f)
+                ) { Text("使用这张", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+
 @Composable
 private fun PreviewRow(
     title: String,
@@ -1397,7 +1679,7 @@ private fun PreviewRow(
     labelColor: Color,
     capsuleBg: Color
 ) {
-    val capsule = settings.rowStyle == RowStyle.CAPSULE || capsuleBg == Color(0x59F28BA8)
+    val capsule = settings.rowStyle == RowStyle.CAPSULE || capsuleBg.alpha in 0.3f..0.4f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1638,7 +1920,7 @@ private fun EventEditorDialog(
                     enabled = title.isNotBlank(),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+                        containerColor = LocalAccentDeep.current.copy(alpha = 0.6f),
                         contentColor = Color.White,
                         disabledContainerColor = Color.White.copy(alpha = 0.15f),
                         disabledContentColor = Color.White.copy(alpha = 0.45f)

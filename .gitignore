@@ -10,3 +10,8 @@ captures/
 .cxx/
 *.apk
 *.aab
+signing/
+*.p12
+*.jks
+*.keystore
+key.pem

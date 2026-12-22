@@ -127,6 +127,7 @@ object WidgetSettings {
 
     private const val PREFS = "widget_settings"
     private const val BG_FILE_NAME = "widget_background.jpg"
+    private const val BG_ORIGINAL_FILE_NAME = "widget_background_original.jpg"
 
     fun load(context: Context): WidgetSettingsData {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -179,8 +180,13 @@ object WidgetSettings {
 
     fun backgroundFile(context: Context): File = File(context.filesDir, BG_FILE_NAME)
 
+    /** Uncropped copy of the picked image, kept for re-cropping. */
+    fun backgroundOriginalFile(context: Context): File =
+        File(context.filesDir, BG_ORIGINAL_FILE_NAME)
+
     fun clearBackground(context: Context) {
         backgroundFile(context).delete()
+        backgroundOriginalFile(context).delete()
         save(context, load(context).copy(hasCustomBackground = false))
     }
 }
@@ -201,34 +207,34 @@ object WidgetBackgroundImage {
     private const val MAX_WIDGET_WIDTH = 480
     private const val JPEG_QUALITY = 82
 
+    /** Longest edge kept for the crop screen / stored original. */
+    private const val MAX_ORIGINAL_EDGE = 1600
+
     /**
-     * Copies the picked image into internal storage.
-     * Returns null on success, or a user-facing failure reason.
-     * Call from a background dispatcher.
+     * Decodes a picked image for the crop screen (EXIF rotation
+     * applied, longest edge <= 1600px). Returns bitmap to error:
+     * exactly one of the two is non-null. Background dispatcher only.
      *
      * The picker URI is read exactly ONCE into bytes: some OEM photo
      * pickers (HyperOS) hand out streams that cannot be reopened, so
      * bounds/EXIF/decode must each read from the byte array instead
      * of opening the URI three times (that made every pick fail).
      */
-    fun saveFromUri(context: Context, uri: Uri): String? {
+    fun decodePicked(context: Context, uri: Uri): Pair<Bitmap?, String?> {
         val bytes = try {
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         } catch (e: Exception) {
             Log.e(TAG, "open picked image failed", e)
             null
-        } ?: return "这张图打不开，换一张试试"
-        if (bytes.isEmpty()) return "这张图是空的，换一张试试"
+        } ?: return null to "这张图打不开，换一张试试"
+        if (bytes.isEmpty()) return null to "这张图是空的，换一张试试"
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             Log.e(TAG, "decode bounds failed, mime=" + bounds.outMimeType)
-            return "这张图格式不支持，换 JPG/PNG 试试"
+            return null to "这张图格式不支持，换 JPG/PNG 试试"
         }
-
-        // Portrait photos often carry EXIF rotation; without applying
-        // it the image lands sideways and gets cropped away.
         val orientation = try {
             ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
@@ -238,28 +244,68 @@ object WidgetBackgroundImage {
             Log.w(TAG, "EXIF read failed, assuming normal", e)
             ExifInterface.ORIENTATION_NORMAL
         }
-
         val options = BitmapFactory.Options().apply {
-            inSampleSize = calculateSampleSize(bounds.outWidth, MAX_STORED_WIDTH)
-        }
-        val rawDecoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            ?: run {
-                Log.e(TAG, "decode failed, mime=" + bounds.outMimeType)
-                return "这张图格式不支持，换 JPG/PNG 试试"
-            }
-        val decoded = applyExifOrientation(rawDecoded, orientation)
-
-        val scaled = if (decoded.width > MAX_STORED_WIDTH) {
-            val ratio = MAX_STORED_WIDTH.toFloat() / decoded.width
-            Bitmap.createScaledBitmap(
-                decoded, MAX_STORED_WIDTH,
-                max(1, (decoded.height * ratio).toInt()), true
+            inSampleSize = calculateSampleSize(
+                max(bounds.outWidth, bounds.outHeight), MAX_ORIGINAL_EDGE
             )
-        } else decoded
+        }
+        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: return null to "这张图格式不支持，换 JPG/PNG 试试"
+        val oriented = applyExifOrientation(raw, orientation)
+        if (oriented !== raw) raw.recycle()
+        val longest = max(oriented.width, oriented.height)
+        if (longest <= MAX_ORIGINAL_EDGE) return oriented to null
+        val ratio = MAX_ORIGINAL_EDGE.toFloat() / longest
+        val scaled = Bitmap.createScaledBitmap(
+            oriented,
+            max(1, (oriented.width * ratio).toInt()),
+            max(1, (oriented.height * ratio).toInt()), true
+        )
+        oriented.recycle()
+        return scaled to null
+    }
 
+    /** Loads the stored original (or current background) for re-crop. */
+    fun loadOriginal(context: Context): Bitmap? {
+        val original = WidgetSettings.backgroundOriginalFile(context)
+        val file = if (original.exists()) original
+            else WidgetSettings.backgroundFile(context)
+        if (!file.exists()) return null
         return try {
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (e: Exception) {
+            Log.e(TAG, "load original failed", e)
+            null
+        }
+    }
+
+    /**
+     * Saves the user's chosen crop as the widget background and keeps
+     * the uncropped original for later re-cropping.
+     * Returns null on success, or a user-facing failure reason.
+     */
+    fun saveCropped(
+        context: Context, original: Bitmap,
+        left: Int, top: Int, width: Int, height: Int
+    ): String? {
+        val safeLeft = left.coerceIn(0, max(0, original.width - 1))
+        val safeTop = top.coerceIn(0, max(0, original.height - 1))
+        val safeW = width.coerceIn(1, original.width - safeLeft)
+        val safeH = height.coerceIn(1, original.height - safeTop)
+        val croppedRaw = Bitmap.createBitmap(original, safeLeft, safeTop, safeW, safeH)
+        val cropped = if (croppedRaw.width > MAX_STORED_WIDTH) {
+            val ratio = MAX_STORED_WIDTH.toFloat() / croppedRaw.width
+            Bitmap.createScaledBitmap(
+                croppedRaw, MAX_STORED_WIDTH,
+                max(1, (croppedRaw.height * ratio).toInt()), true
+            )
+        } else croppedRaw
+        return try {
+            FileOutputStream(WidgetSettings.backgroundOriginalFile(context)).use { out ->
+                original.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
             FileOutputStream(WidgetSettings.backgroundFile(context)).use { out ->
-                if (!scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
+                if (!cropped.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
                     return "背景图保存失败，再试一次"
                 }
             }
@@ -268,9 +314,8 @@ object WidgetBackgroundImage {
             Log.e(TAG, "write background file failed", e)
             "背景图保存失败，再试一次"
         } finally {
-            if (scaled !== decoded) scaled.recycle()
-            if (decoded !== rawDecoded) decoded.recycle()
-            rawDecoded.recycle()
+            if (cropped !== croppedRaw) cropped.recycle()
+            croppedRaw.recycle()
         }
     }
 
@@ -396,20 +441,22 @@ object WidgetBackgroundImage {
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
 
-            val downscaled = if (decoded.width > MAX_WIDGET_WIDTH) {
-                val ratio = MAX_WIDGET_WIDTH.toFloat() / decoded.width
+            // The stored file is already the exact region the user
+            // picked on the crop screen: never re-crop it here.
+            // Just fit it inside 480x360 so the ARGB payload stays
+            // safely under the RemoteViews binder limit.
+            val fitRatio = minOf(
+                1f,
+                MAX_WIDGET_WIDTH.toFloat() / decoded.width,
+                360f / decoded.height
+            )
+            val cropped = if (fitRatio < 1f) {
                 Bitmap.createScaledBitmap(
-                    decoded, MAX_WIDGET_WIDTH,
-                    max(1, (decoded.height * ratio).toInt()), true
+                    decoded,
+                    max(1, (decoded.width * fitRatio).toInt()),
+                    max(1, (decoded.height * fitRatio).toInt()), true
                 )
             } else decoded
-
-            val targetRatio = 1.5f
-            val cropped = if (downscaled.width.toFloat() / downscaled.height < targetRatio) {
-                val cropHeight = (downscaled.width / targetRatio).toInt().coerceAtLeast(1)
-                val top = (downscaled.height - cropHeight) / 2
-                Bitmap.createBitmap(downscaled, 0, top, downscaled.width, cropHeight)
-            } else downscaled
 
             val softened = blurred(cropped, settings.blurAmount)
 
@@ -450,8 +497,7 @@ object WidgetBackgroundImage {
             canvas.drawColor(maskColor)
 
             if (softened !== cropped) softened.recycle()
-            if (cropped !== downscaled) cropped.recycle()
-            if (downscaled !== decoded) downscaled.recycle()
+            if (cropped !== decoded) cropped.recycle()
             decoded.recycle()
             result
         } catch (e: Exception) {

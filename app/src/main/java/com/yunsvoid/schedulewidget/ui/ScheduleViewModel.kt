@@ -60,14 +60,54 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Copies the picked image into internal storage, then refreshes. */
-    fun setWidgetBackground(uri: Uri) {
+    /** Image waiting on the crop screen; null when not cropping. */
+    private val _cropSource = MutableStateFlow<android.graphics.Bitmap?>(null)
+    val cropSource: StateFlow<android.graphics.Bitmap?> = _cropSource.asStateFlow()
+
+    /** Picked image goes to the crop screen first, not straight in. */
+    fun beginCropFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val (bitmap, failure) = withContext(Dispatchers.IO) {
+                WidgetBackgroundImage.decodePicked(app, uri)
+            }
+            if (bitmap != null) {
+                _cropSource.value = bitmap
+            } else {
+                _message.value = failure ?: "这张图打不开，换一张试试"
+            }
+        }
+    }
+
+    /** Re-crop the already-chosen background without re-picking. */
+    fun beginRecrop() {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val bitmap = withContext(Dispatchers.IO) {
+                WidgetBackgroundImage.loadOriginal(app)
+            }
+            if (bitmap != null) {
+                _cropSource.value = bitmap
+            } else {
+                _message.value = "原图找不到了，重新选一张吧"
+            }
+        }
+    }
+
+    fun cancelCrop() {
+        _cropSource.value = null
+    }
+
+    /** Applies the crop-screen region as the widget background. */
+    fun applyCrop(left: Int, top: Int, width: Int, height: Int) {
+        val original = _cropSource.value ?: return
         viewModelScope.launch {
             val app = getApplication<Application>()
             val failure = withContext(Dispatchers.IO) {
-                WidgetBackgroundImage.saveFromUri(app, uri)
+                WidgetBackgroundImage.saveCropped(app, original, left, top, width, height)
             }
             if (failure == null) {
+                _cropSource.value = null
                 updateSettings(_widgetSettings.value.copy(hasCustomBackground = true))
                 _backgroundVersion.value++
                 _message.value = "背景已应用到小部件"

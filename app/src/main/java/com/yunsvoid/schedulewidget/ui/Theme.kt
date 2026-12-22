@@ -3,6 +3,7 @@ package com.yunsvoid.schedulewidget.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.yunsvoid.schedulewidget.data.EventColor
 import com.yunsvoid.schedulewidget.data.ThemePreset
@@ -20,6 +21,14 @@ val AccentPinkDeep = Color(0xFFF28BA8)
 val Lavender = Color(0xFFA8C4DE)
 val GlassDark = Color(0xFF1E1218)
 val TextSub = Color(0xFFE8CBD6)
+
+/**
+ * Global theme accent (bright + deep variants of the chosen preset).
+ * Every control reads these so switching 主题色 recolors the whole
+ * UI, not just the countdown numbers.
+ */
+val LocalAccent = compositionLocalOf { AccentPink }
+val LocalAccentDeep = compositionLocalOf { AccentPinkDeep }
 
 private val GlassColors = darkColorScheme(
     primary = AccentPinkDeep,
