@@ -14,6 +14,8 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import com.yunsvoid.schedulewidget.R
 import com.yunsvoid.schedulewidget.domain.CountdownStyle
+import android.util.Log
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
@@ -181,60 +183,92 @@ object WidgetSettings {
  */
 object WidgetBackgroundImage {
 
+    private const val TAG = "WidgetBackground"
+
     private const val MAX_STORED_WIDTH = 720
     // RemoteViews payloads share a ~1MB binder transaction; a 480px
     // wide ARGB bitmap (~0.6MB) stays safely under it on HyperOS etc.
     private const val MAX_WIDGET_WIDTH = 480
     private const val JPEG_QUALITY = 82
 
-    /** Returns true on success. Call from a background dispatcher. */
-    fun saveFromUri(context: Context, uri: Uri): Boolean {
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            } ?: return false
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+    /**
+     * Copies the picked image into internal storage.
+     * Returns null on success, or a user-facing failure reason.
+     * Call from a background dispatcher.
+     *
+     * The picker URI is read exactly ONCE into bytes: some OEM photo
+     * pickers (HyperOS) hand out streams that cannot be reopened, so
+     * bounds/EXIF/decode must each read from the byte array instead
+     * of opening the URI three times (that made every pick fail).
+     */
+    fun saveFromUri(context: Context, uri: Uri): String? {
+        val bytes = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) {
+            Log.e(TAG, "open picked image failed", e)
+            null
+        } ?: return "这张图打不开，换一张试试"
+        if (bytes.isEmpty()) return "这张图是空的，换一张试试"
 
-            // Portrait photos often carry EXIF rotation; without applying
-            // it the image lands sideways and gets cropped away.
-            val orientation = try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    ExifInterface(input).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (e: Exception) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            Log.e(TAG, "decode bounds failed, mime=" + bounds.outMimeType)
+            return "这张图格式不支持，换 JPG/PNG 试试"
+        }
+
+        // Portrait photos often carry EXIF rotation; without applying
+        // it the image lands sideways and gets cropped away.
+        val orientation = try {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
                 ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "EXIF read failed, assuming normal", e)
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = calculateSampleSize(bounds.outWidth, MAX_STORED_WIDTH)
+        }
+        val rawDecoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: run {
+                Log.e(TAG, "decode failed, mime=" + bounds.outMimeType)
+                return "这张图格式不支持，换 JPG/PNG 试试"
             }
+        val decoded = applyExifOrientation(rawDecoded, orientation)
 
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= MAX_STORED_WIDTH) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val rawDecoded = context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, options)
-            } ?: return false
-            val decoded = applyExifOrientation(rawDecoded, orientation)
+        val scaled = if (decoded.width > MAX_STORED_WIDTH) {
+            val ratio = MAX_STORED_WIDTH.toFloat() / decoded.width
+            Bitmap.createScaledBitmap(
+                decoded, MAX_STORED_WIDTH,
+                max(1, (decoded.height * ratio).toInt()), true
+            )
+        } else decoded
 
-            val scaled = if (decoded.width > MAX_STORED_WIDTH) {
-                val ratio = MAX_STORED_WIDTH.toFloat() / decoded.width
-                Bitmap.createScaledBitmap(
-                    decoded, MAX_STORED_WIDTH,
-                    max(1, (decoded.height * ratio).toInt()), true
-                )
-            } else decoded
-
+        return try {
             FileOutputStream(WidgetSettings.backgroundFile(context)).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
+                    return "背景图保存失败，再试一次"
+                }
             }
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "write background file failed", e)
+            "背景图保存失败，再试一次"
+        } finally {
             if (scaled !== decoded) scaled.recycle()
             if (decoded !== rawDecoded) decoded.recycle()
             rawDecoded.recycle()
-            true
-        } catch (e: Exception) {
-            false
         }
+    }
+
+    /** Power-of-two sample size bringing [width] to about [maxWidth]. */
+    internal fun calculateSampleSize(width: Int, maxWidth: Int): Int {
+        var sample = 1
+        while (width / (sample * 2) >= maxWidth) sample *= 2
+        return sample
     }
 
     /** Cheap blur: shrink hard, then scale back up with filtering. */

@@ -64,15 +64,15 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     fun setWidgetBackground(uri: Uri) {
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val ok = withContext(Dispatchers.IO) {
+            val failure = withContext(Dispatchers.IO) {
                 WidgetBackgroundImage.saveFromUri(app, uri)
             }
-            if (ok) {
+            if (failure == null) {
                 updateSettings(_widgetSettings.value.copy(hasCustomBackground = true))
                 _backgroundVersion.value++
                 _message.value = "背景已应用到小部件"
             } else {
-                _message.value = "这张图读取失败，换一张试试"
+                _message.value = failure
             }
         }
     }

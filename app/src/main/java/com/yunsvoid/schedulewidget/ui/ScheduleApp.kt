@@ -12,8 +12,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,8 +59,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -75,6 +76,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.blur
@@ -885,26 +887,92 @@ private fun SliderRow(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Slider(
+        GlassSlider(
             value = local,
-            onValueChange = {
+            range = range,
+            onChange = {
                 dragging = true
                 local = it
                 onLive(it)
             },
-            onValueChangeFinished = {
+            onFinished = {
                 dragging = false
                 onFinished(local)
+            }
+        )
+    }
+}
+
+/**
+ * Reference-style slider: thin track, round pink thumb.
+ * Custom gesture handling so drags are never swallowed by the
+ * scrolling parent or a collapsible header.
+ */
+@Composable
+private fun GlassSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    onFinished: () -> Unit
+) {
+    val fraction = ((value - range.start) / (range.endInclusive - range.start))
+        .coerceIn(0f, 1f)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .pointerInput(range) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown()
+                        fun update(x: Float) {
+                            val f = (x / size.width).coerceIn(0f, 1f)
+                            onChange(
+                                range.start + f * (range.endInclusive - range.start)
+                            )
+                        }
+                        update(down.position.x)
+                        down.consume()
+                        var change = down
+                        while (change.pressed) {
+                            val event = awaitPointerEvent()
+                            change = event.changes.firstOrNull() ?: break
+                            if (change.pressed) {
+                                update(change.position.x)
+                                change.consume()
+                            }
+                        }
+                        onFinished()
+                    }
+                }
             },
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFFF9EBB),
-                activeTrackColor = Color(0xFFF28BA8),
-                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        // Track
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 2.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.3f))
+        )
+        // Active track
+        Box(
+            modifier = Modifier
+                .width(maxWidth * fraction)
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFFF28BA8))
+        )
+        // Thumb
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - 24.dp) * fraction)
+                .size(24.dp)
+                .shadow(4.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color(0xFFFF9EBB))
+                .border(2.dp, Color.White, CircleShape)
         )
     }
 }
