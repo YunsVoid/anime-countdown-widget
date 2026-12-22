@@ -77,9 +77,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yunsvoid.schedulewidget.R
 import com.yunsvoid.schedulewidget.data.CountdownColor
 import com.yunsvoid.schedulewidget.data.EventColor
 import com.yunsvoid.schedulewidget.data.EventIcon
@@ -155,10 +158,36 @@ fun ScheduleApp(
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Bundled artwork background, focal point shifted up so the
+        // character's face stays visible above the cards.
+        Image(
+            painter = painterResource(R.drawable.app_background),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = androidx.compose.ui.BiasAlignment(0f, -0.3f),
+            modifier = Modifier.fillMaxSize()
+        )
+        // Pale pink-white wash: keeps the artwork visible while text
+        // on glass cards stays readable.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.18f),
+                            Color(0xFFFFF5F7).copy(alpha = 0.38f)
+                        )
+                    )
+                )
+        )
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+            ) {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
@@ -193,7 +222,6 @@ fun ScheduleApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(themeGradient(widgetSettings.preset, isSystemInDarkTheme()))
                 .padding(padding)
         ) {
             if (tab == 0) {
@@ -228,6 +256,7 @@ fun ScheduleApp(
                 )
             }
         }
+    }
     }
 
     if (showEditor) {
@@ -325,8 +354,9 @@ private fun HomePage(
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
                     ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -358,7 +388,7 @@ private fun HomePage(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -408,9 +438,10 @@ private fun MonthCalendarCard(
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -525,12 +556,13 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isBirthday) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
             }
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
@@ -590,7 +622,10 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
 private fun ExpiredCard(event: ScheduleEvent, today: LocalDate, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
+        ),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .alpha(0.55f)
@@ -719,9 +754,10 @@ private fun SettingGroup(
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
@@ -823,6 +859,22 @@ private fun CustomizePage(
                     .clip(RoundedCornerShape(settings.cornerRadiusDp.dp))
                     .background(preset.background.copy(alpha = settings.widgetOpacity))
             ) {
+                if (previewBitmap == null) {
+                    Image(
+                        painter = painterResource(R.drawable.app_background),
+                        contentDescription = "小部件默认背景预览",
+                        contentScale = ContentScale.Crop,
+                        alignment = androidx.compose.ui.BiasAlignment(0f, -0.6f),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(settings.widgetOpacity)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFFFFF6F8).copy(alpha = 0.3f))
+                    )
+                }
                 if (previewBitmap != null) {
                     Image(
                         bitmap = previewBitmap.asImageBitmap(),
@@ -1150,8 +1202,10 @@ private fun EventEditorDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+            shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

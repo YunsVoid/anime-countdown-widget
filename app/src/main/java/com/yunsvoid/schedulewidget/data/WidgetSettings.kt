@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import com.yunsvoid.schedulewidget.R
 import com.yunsvoid.schedulewidget.domain.CountdownStyle
 import java.io.File
 import java.io.FileOutputStream
@@ -38,8 +39,10 @@ object ThemePresets {
     const val NIGHT = "NIGHT"
 
     val ALL = listOf(
-        ThemePreset(SAKURA, "樱花粉", Color(0xFFFFE9F4), Color(0xFFFFD6E8),
-            Color(0xFFF0567E), Color(0xFF4A2B3D), Color(0xFF9A6B84)),
+        // Default palette sampled from the bundled background artwork:
+        // soft pink hair, pale blue-grey tie, dark grey skirt.
+        ThemePreset(SAKURA, "粉发少女", Color(0xFFF7E8EC), Color(0xFFEFD3DB),
+            Color(0xFFD97B93), Color(0xFF4A343C), Color(0xFF8A6B74)),
         ThemePreset(GRAPE, "葡萄紫", Color(0xFFF0E8FF), Color(0xFFDFCFFF),
             Color(0xFF8B5CF6), Color(0xFF38244D), Color(0xFF7E6BA3)),
         ThemePreset(SKY, "天空蓝", Color(0xFFE3F2FF), Color(0xFFC9E6FF),
@@ -267,6 +270,65 @@ object WidgetBackgroundImage {
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         } catch (e: Exception) {
             bitmap
+        }
+    }
+
+    /**
+     * Default widget background: the bundled artwork, cropped toward the
+     * face (top-biased), downscaled to <=480px wide and masked lightly
+     * so dark text stays readable. Used until the user picks their own.
+     */
+    fun loadDefaultForWidget(context: Context, settings: WidgetSettingsData): Bitmap? {
+        return try {
+            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val decoded = BitmapFactory.decodeResource(
+                context.resources, R.drawable.app_background, options
+            ) ?: return null
+            val downscaled = if (decoded.width > MAX_WIDGET_WIDTH) {
+                val ratio = MAX_WIDGET_WIDTH.toFloat() / decoded.width
+                Bitmap.createScaledBitmap(
+                    decoded, MAX_WIDGET_WIDTH,
+                    max(1, (decoded.height * ratio).toInt()), true
+                )
+            } else decoded
+            val cropHeight = (downscaled.width / 1.5f).toInt().coerceAtLeast(1)
+            val top = (downscaled.height * 0.06f).toInt()
+                .coerceAtMost(max(0, downscaled.height - cropHeight))
+            val cropped = Bitmap.createBitmap(
+                downscaled, 0, top, downscaled.width,
+                cropHeight.coerceAtMost(downscaled.height - top)
+            )
+            val result = Bitmap.createBitmap(
+                cropped.width, cropped.height, Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(result)
+            val radius = settings.cornerRadiusDp * (cropped.width / 360f)
+            if (radius > 0.5f) {
+                val clip = Path().apply {
+                    addRoundRect(
+                        RectF(0f, 0f, cropped.width.toFloat(), cropped.height.toFloat()),
+                        radius, radius, Path.Direction.CW
+                    )
+                }
+                canvas.clipPath(clip)
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = (settings.widgetOpacity.coerceIn(0.3f, 1f) * 255).toInt()
+            }
+            canvas.drawBitmap(
+                cropped,
+                Rect(0, 0, cropped.width, cropped.height),
+                RectF(0f, 0f, cropped.width.toFloat(), cropped.height.toFloat()),
+                paint
+            )
+            // Light pink-white mask for text readability.
+            canvas.drawColor(android.graphics.Color.argb(77, 255, 246, 248))
+            if (cropped !== downscaled) cropped.recycle()
+            if (downscaled !== decoded) downscaled.recycle()
+            decoded.recycle()
+            result
+        } catch (e: Exception) {
+            null
         }
     }
 

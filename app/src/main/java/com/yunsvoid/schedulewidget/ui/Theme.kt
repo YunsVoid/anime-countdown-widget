@@ -15,11 +15,11 @@ import com.yunsvoid.schedulewidget.data.ThemePresets
  * Anime-style palette: pink + white + light purple, sakura/star/note
  * decorations drawn in Compose (no external artwork).
  */
-val AccentPink = Color(0xFFFF7FA5)
-val AccentPinkDeep = Color(0xFFF0567E)
-val Lavender = Color(0xFFB388FF)
-val SakuraLight = Color(0xFFFFE3F1)
-val BirthdayPinkBg = Color(0xFFFFDCE9)
+val AccentPink = Color(0xFFE8A7B8)
+val AccentPinkDeep = Color(0xFFD97B93)
+val Lavender = Color(0xFFA8B8C8)
+val SakuraLight = Color(0xFFF3DEE4)
+val BirthdayPinkBg = Color(0xFFF6DCE3)
 val BirthdayPinkBgDark = Color(0xFF55263C)
 
 /** Pink-to-purple gradient used for the app background and previews. */
@@ -44,17 +44,17 @@ private val LightColors = lightColorScheme(
     primary = AccentPinkDeep,
     onPrimary = Color.White,
     primaryContainer = BirthdayPinkBg,
-    onPrimaryContainer = Color(0xFF7A2440),
+    onPrimaryContainer = Color(0xFF6E3547),
     secondary = Lavender,
     onSecondary = Color.White,
     tertiary = Color(0xFF7FC8F8),
-    background = Color(0xFFFFF0F6),
-    onBackground = Color(0xFF4A2B3D),
+    background = Color(0xFFF7E8EC),
+    onBackground = Color(0xFF4A343C),
     surface = Color.White,
-    onSurface = Color(0xFF4A2B3D),
-    surfaceVariant = Color(0xFFFFE3F1),
-    onSurfaceVariant = Color(0xFF9A6B84),
-    outline = Color(0xFFFFB9D2)
+    onSurface = Color(0xFF4A343C),
+    surfaceVariant = Color(0xFFF3DEE4),
+    onSurfaceVariant = Color(0xFF8A6B74),
+    outline = Color(0xFFE8A7B8)
 )
 
 private val DarkColors = darkColorScheme(

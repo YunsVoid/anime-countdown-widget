@@ -79,6 +79,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val settings = WidgetSettings.load(context)
         val backgroundBitmap = try {
             WidgetBackgroundImage.loadForWidget(context, settings)
+                ?: WidgetBackgroundImage.loadDefaultForWidget(context, settings)
         } catch (e: Exception) {
             null
         }
