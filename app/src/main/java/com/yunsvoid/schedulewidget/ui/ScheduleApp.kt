@@ -76,6 +76,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
@@ -249,8 +251,14 @@ fun ScheduleApp(
                     settings = widgetSettings,
                     onMonthChange = { displayedMonth = it },
                     onSelectDate = { date ->
-                        selectedDate = date
-                        displayedMonth = YearMonth.from(date)
+                        if (date == selectedDate) {
+                            editingEvent = null
+                            editorInitialDate = date
+                            showEditor = true
+                        } else {
+                            selectedDate = date
+                            displayedMonth = YearMonth.from(date)
+                        }
                     },
                     onEdit = { event ->
                         editingEvent = event
@@ -418,7 +426,7 @@ private fun PinHelpDialog(onDismiss: () -> Unit) {
                 listOf(
                     "1. 回到桌面，长按空白处",
                     "2. 点「小部件」或「窗口小工具」",
-                    "3. 找到「日程小部件」",
+                    "3. 找到「倒计时小部件」",
                     "4. 长按把它拖到桌面上，大小可以再拉伸"
                 ).forEach { step ->
                     Text(step, fontSize = 15.sp, color = Color.White)
@@ -1054,7 +1062,7 @@ private fun CustomizePage(
         CountdownColor.PURPLE -> Color(0xFF8B5CF6)
         CountdownColor.BLUE -> Color(0xFF2E8FE8)
         CountdownColor.ORANGE -> Color(0xFFF07830)
-        else -> AccentPink
+        else -> preset.brightAccent
     }
     val scale = settings.fontScale
 
@@ -1165,7 +1173,7 @@ private fun CustomizePage(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(preset.accent)
+                                        .background(Color(0xFFF28BA8))
                                 ) {
                                     Text("+", color = Color.White, fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold)
@@ -1225,7 +1233,7 @@ private fun CustomizePage(
         ) {
             item {
                 SettingGroup("背景", bgExpanded, { bgExpanded = !bgExpanded }) {
-            SectionLabel("主题色（无背景图时，软件界面跟随）")
+            SectionLabel("小部件主题色（倒计时数字和按钮颜色）")
             ChipChoices(
                 options = ThemePresets.ALL.map { it.key to it.label },
                 selected = settings.themePreset,
@@ -1476,6 +1484,10 @@ private fun EventEditorDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
+                val titleFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    if (existing == null) titleFocus.requestFocus()
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -1483,7 +1495,7 @@ private fun EventEditorDialog(
                     placeholder = { Text("比如：朋友生日") },
                     singleLine = true,
                     colors = glassFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(titleFocus)
                 )
 
                 Row(

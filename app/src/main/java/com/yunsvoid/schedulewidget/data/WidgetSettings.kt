@@ -30,7 +30,17 @@ data class ThemePreset(
     val primaryText: Color,
     val secondaryText: Color,
     val isDark: Boolean = false
-)
+) {
+    /** Bright variant that stays legible on the dark-glass widget. */
+    val brightAccent: Color get() = when (key) {
+        ThemePresets.GRAPE -> Color(0xFFC9A8FF)
+        ThemePresets.SKY -> Color(0xFF7AC2FF)
+        ThemePresets.MINT -> Color(0xFF5EE8A8)
+        ThemePresets.PEACH -> Color(0xFFFFBE7A)
+        ThemePresets.NIGHT -> Color(0xFFFFB9D2)
+        else -> Color(0xFFFF9EBB)
+    }
+}
 
 object ThemePresets {
     const val SAKURA = "SAKURA"

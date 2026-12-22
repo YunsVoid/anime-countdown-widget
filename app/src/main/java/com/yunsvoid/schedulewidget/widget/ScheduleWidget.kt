@@ -116,7 +116,7 @@ private class WidgetPalette(
         CountdownColor.PURPLE -> Color(0xFF8B5CF6)
         CountdownColor.BLUE -> Color(0xFF2E8FE8)
         CountdownColor.ORANGE -> Color(0xFFF07830)
-        else -> if (lightText) Color(0xFFFF9EBB) else preset.accent
+        else -> if (lightText) preset.brightAccent else preset.accent
     }
     val accent = ColorProvider(accentColor)
     val birthdayBg: Color =
