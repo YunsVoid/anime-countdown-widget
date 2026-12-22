@@ -135,6 +135,8 @@ import java.time.ZoneOffset
 @Composable
 fun ScheduleApp(
     openAddSignal: Int = 0,
+    editEventId: Long = -1L,
+    editSignal: Int = 0,
     viewModel: ScheduleViewModel = viewModel()
 ) {
     val events by viewModel.events.collectAsState()
@@ -165,6 +167,29 @@ fun ScheduleApp(
             editingEvent = null
             editorInitialDate = today
             showEditor = true
+        }
+    }
+
+    // Widget row tap: open that item's editor once it is loaded.
+    var handledEditSignal by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(editSignal, events) {
+        if (editSignal > handledEditSignal && editEventId > 0) {
+            val target = events.firstOrNull { it.id == editEventId }
+            if (target != null) {
+                handledEditSignal = editSignal
+                editingEvent = target
+                editorInitialDate = target.date
+                showEditor = true
+            }
+        }
+    }
+
+    // Delete undo snackbar state.
+    var lastDeleted by remember { mutableStateOf<ScheduleEvent?>(null) }
+    LaunchedEffect(lastDeleted) {
+        if (lastDeleted != null) {
+            kotlinx.coroutines.delay(5000)
+            lastDeleted = null
         }
     }
 
@@ -278,6 +303,11 @@ fun ScheduleApp(
                         editingEvent = event
                         editorInitialDate = event.date
                         showEditor = true
+                    },
+                    onAdd = {
+                        editingEvent = null
+                        editorInitialDate = selectedDate
+                        showEditor = true
                     }
                 )
             } else {
@@ -288,6 +318,8 @@ fun ScheduleApp(
                     today = today,
                     onPickImage = { uri -> viewModel.beginCropFromUri(uri) },
                     onRecrop = { viewModel.beginRecrop() },
+                    onExport = { uri -> viewModel.exportEvents(uri) },
+                    onImport = { uri -> viewModel.importEvents(uri) },
                     onClearImage = { viewModel.clearWidgetBackground() },
                     onUpdate = { transform -> viewModel.updateWidgetSettings(transform) },
                     onUpdateLive = { transform -> viewModel.updateWidgetSettingsLive(transform) }
@@ -303,6 +335,40 @@ fun ScheduleApp(
             onCancel = { viewModel.cancelCrop() },
             onConfirm = { left, top, w, h -> viewModel.applyCrop(left, top, w, h) }
         )
+    }
+    if (lastDeleted != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 96.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2E1B26).copy(alpha = 0.94f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    "已删除「${displayTitle(lastDeleted!!, false)}」",
+                    color = Color.White, fontSize = 14.sp,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    "撤销",
+                    color = LocalAccent.current,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        viewModel.restore(lastDeleted!!)
+                        lastDeleted = null
+                    }
+                )
+            }
+        }
     }
     } // CompositionLocalProvider
 
@@ -322,6 +388,7 @@ fun ScheduleApp(
             onDelete = editingEvent?.let { event ->
                 {
                     viewModel.delete(event)
+                    lastDeleted = event
                     showEditor = false
                 }
             }
@@ -520,7 +587,8 @@ private fun HomePage(
     settings: WidgetSettingsData,
     onMonthChange: (YearMonth) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
-    onEdit: (ScheduleEvent) -> Unit
+    onEdit: (ScheduleEvent) -> Unit,
+    onAdd: () -> Unit
 ) {
     var expiredExpanded by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
@@ -614,10 +682,20 @@ private fun HomePage(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "点右下角「＋」添加第一个吧，比如朋友生日",
+                            "添加第一个吧，比如朋友生日",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = onAdd,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LocalAccentDeep.current.copy(alpha = 0.7f),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+                        ) { Text("＋ 添加事项", fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
@@ -668,6 +746,79 @@ private fun HomePage(
     }
 }
 
+
+/** Tap the month title: jump straight to a year/month. */
+@Composable
+private fun MonthJumpDialog(
+    current: YearMonth,
+    onDismiss: () -> Unit,
+    onPick: (YearMonth) -> Unit
+) {
+    var year by remember { mutableIntStateOf(current.year) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xFF2E1B26).copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    IconButton(onClick = { year-- }) {
+                        Icon(
+                            Icons.Filled.ChevronLeft,
+                            contentDescription = "上一年", tint = Color.White
+                        )
+                    }
+                    Text(
+                        "${year}年", fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold, color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { year++ }) {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = "下一年", tint = Color.White
+                        )
+                    }
+                }
+                (1..12).chunked(4).forEach { rowMonths ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowMonths.forEach { m ->
+                            val selected = year == current.year &&
+                                m == current.monthValue
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onPick(YearMonth.of(year, m)) },
+                                label = { Text("${m}月") },
+                                colors = glassChipColors(),
+                                border = glassChipBorder(selected),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("取消") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MonthCalendarCard(
     month: YearMonth,
@@ -677,6 +828,17 @@ private fun MonthCalendarCard(
     onMonthChange: (YearMonth) -> Unit,
     onSelectDate: (LocalDate) -> Unit
 ) {
+    var showMonthJump by remember { mutableStateOf(false) }
+    if (showMonthJump) {
+        MonthJumpDialog(
+            current = month,
+            onDismiss = { showMonthJump = false },
+            onPick = {
+                onMonthChange(it)
+                showMonthJump = false
+            }
+        )
+    }
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -684,11 +846,13 @@ private fun MonthCalendarCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "${month.year}年${month.monthValue}月",
+                    text = "${month.year}年${month.monthValue}月 ▾",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showMonthJump = true }
                 )
                 IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) {
                     Icon(Icons.Filled.ChevronLeft, contentDescription = "上个月", tint = Color.White)
@@ -1117,6 +1281,8 @@ private fun CustomizePage(
     today: LocalDate,
     onPickImage: (android.net.Uri) -> Unit,
     onRecrop: () -> Unit,
+    onExport: (android.net.Uri) -> Unit,
+    onImport: (android.net.Uri) -> Unit,
     onClearImage: () -> Unit,
     onUpdate: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit,
     onUpdateLive: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit
@@ -1459,6 +1625,59 @@ private fun CustomizePage(
                 onSelect = { key -> onUpdate { it.copy(rowStyle = key) } }
             )
 
+                }
+            }
+            item {
+                val exportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/json")
+                ) { uri -> if (uri != null) onExport(uri) }
+                val importLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri -> if (uri != null) onImport(uri) }
+                GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "事项备份", fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold, color = Color.White
+                        )
+                        Text(
+                            "导出成文件，卸载重装或换手机后导入回来",
+                            fontSize = 13.sp, color = TextSub
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    exportLauncher.launch("倒计时事项备份.json")
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(
+                                    1.dp, Color.White.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("导出事项") }
+                            OutlinedButton(
+                                onClick = {
+                                    importLauncher.launch(
+                                        arrayOf("application/json", "*/*")
+                                    )
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(
+                                    1.dp, Color.White.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("导入事项") }
+                        }
+                    }
                 }
             }
             item {

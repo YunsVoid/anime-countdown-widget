@@ -328,7 +328,14 @@ private fun CountdownRow(
         } else baseTitle
     val capsule = settings.rowStyle == RowStyle.CAPSULE || event.isBirthday
 
+    val rowContext = LocalContext.current
+    val editIntent = Intent(rowContext, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra(MainActivity.EXTRA_EDIT_EVENT_ID, event.id)
+    }
     var rowModifier = GlanceModifier.fillMaxWidth()
+        .clickable(actionStartActivity(editIntent))
     if (capsule) {
         rowModifier = rowModifier
             .background(if (event.isBirthday) palette.birthdayBg else palette.capsuleBg)

@@ -60,6 +60,97 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Undo a delete: put the exact same row back. */
+    fun restore(event: ScheduleEvent) {
+        viewModelScope.launch {
+            dao.upsert(event)
+            refreshWidget()
+        }
+    }
+
+    /** Export all items as JSON to a user-chosen file (SAF). */
+    fun exportEvents(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val array = org.json.JSONArray()
+                    dao.getAll().forEach { e ->
+                        array.put(org.json.JSONObject().apply {
+                            put("title", e.title)
+                            put("note", e.note)
+                            put("dateEpochDay", e.dateEpochDay)
+                            put("type", e.type)
+                            put("color", e.color)
+                            put("repeatYearly", e.repeatYearly)
+                            put("icon", e.icon)
+                            put("pinned", e.pinned)
+                            put("createdAt", e.createdAt)
+                        })
+                    }
+                    val root = org.json.JSONObject()
+                        .put("app", "countdown-widget")
+                        .put("version", 1)
+                        .put("events", array)
+                    app.contentResolver.openOutputStream(uri)?.use {
+                        it.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                    } ?: return@withContext false
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            _message.value = if (ok) "事项已导出" else "导出失败，再试一次"
+        }
+    }
+
+    /** Import items from a previously exported JSON file (append). */
+    fun importEvents(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val count = withContext(Dispatchers.IO) {
+                try {
+                    val text = app.contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                        ?: return@withContext -1
+                    val array = org.json.JSONObject(text).optJSONArray("events")
+                        ?: return@withContext -1
+                    var added = 0
+                    for (i in 0 until array.length()) {
+                        val o = array.optJSONObject(i) ?: continue
+                        val title = o.optString("title").trim()
+                        if (title.isEmpty() || !o.has("dateEpochDay")) continue
+                        dao.upsert(
+                            ScheduleEvent(
+                                title = title,
+                                note = o.optString("note"),
+                                dateEpochDay = o.optLong("dateEpochDay"),
+                                type = o.optString("type", "NORMAL"),
+                                color = o.optString("color", "BLUE"),
+                                repeatYearly = o.optBoolean("repeatYearly"),
+                                icon = o.optString("icon"),
+                                pinned = o.optBoolean("pinned"),
+                                createdAt = o.optLong(
+                                    "createdAt", System.currentTimeMillis()
+                                )
+                            )
+                        )
+                        added++
+                    }
+                    added
+                } catch (e: Exception) {
+                    -1
+                }
+            }
+            if (count >= 0) {
+                refreshWidget()
+                _message.value = "已导入 $count 条事项"
+            } else {
+                _message.value = "这个文件读不了，选导出的 JSON 试试"
+            }
+        }
+    }
+
     /** Image waiting on the crop screen; null when not cropping. */
     private val _cropSource = MutableStateFlow<android.graphics.Bitmap?>(null)
     val cropSource: StateFlow<android.graphics.Bitmap?> = _cropSource.asStateFlow()
