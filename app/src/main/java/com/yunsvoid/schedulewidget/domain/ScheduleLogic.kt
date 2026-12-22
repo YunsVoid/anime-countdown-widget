@@ -71,7 +71,9 @@ fun upcomingCountdowns(events: List<ScheduleEvent>, today: LocalDate): List<Coun
         val next = nextOccurrence(event, today) ?: return@mapNotNull null
         CountdownItem(event, next, daysBetween(today, next))
     }.sortedWith(
-        compareBy<CountdownItem> { it.daysUntil }
+        // Pinned first (even if farther away), then nearest first.
+        compareByDescending<CountdownItem> { it.event.pinned }
+            .thenBy { it.daysUntil }
             .thenByDescending { it.event.isBirthday }
             .thenBy { it.event.createdAt }
     )
@@ -81,10 +83,17 @@ fun expiredEvents(events: List<ScheduleEvent>, today: LocalDate): List<ScheduleE
     events.filter { !it.repeatYearly && it.date.isBefore(today) }
         .sortedByDescending { it.dateEpochDay }
 
-/** Right-hand countdown label, e.g. 还有19天 / 就是今天. */
-fun countdownLabel(daysUntil: Long): String = when {
-    daysUntil <= 0L -> "就是今天"
-    daysUntil == 1L -> "还有1天"
+object CountdownStyle {
+    const val REMAIN = "REMAIN"   // 还有19天
+    const val AFTER = "AFTER"     // 19天后
+    const val DDAY = "DDAY"       // D-19
+}
+
+/** Right-hand countdown label in the chosen style. */
+fun countdownLabel(daysUntil: Long, style: String = CountdownStyle.REMAIN): String = when {
+    daysUntil <= 0L -> if (style == CountdownStyle.DDAY) "D-Day" else "就是今天"
+    style == CountdownStyle.AFTER -> "${daysUntil}天后"
+    style == CountdownStyle.DDAY -> "D-${daysUntil}"
     else -> "还有${daysUntil}天"
 }
 

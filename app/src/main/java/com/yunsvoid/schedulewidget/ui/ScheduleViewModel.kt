@@ -70,12 +70,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { refreshWidget() }
     }
 
-    fun setOverlayAlpha(alpha: Float) {
-        updateSettings(_widgetSettings.value.copy(overlayAlpha = alpha))
-    }
-
-    fun setLightText(light: Boolean) {
-        updateSettings(_widgetSettings.value.copy(lightText = light))
+    /** Apply any customization change, persist and refresh widgets. */
+    fun updateWidgetSettings(transform: (WidgetSettingsData) -> WidgetSettingsData) {
+        updateSettings(transform(_widgetSettings.value))
     }
 
     private fun updateSettings(settings: WidgetSettingsData) {

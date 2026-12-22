@@ -35,11 +35,15 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.yunsvoid.schedulewidget.MainActivity
+import com.yunsvoid.schedulewidget.data.CountdownColor
 import com.yunsvoid.schedulewidget.data.EventColor
+import com.yunsvoid.schedulewidget.data.RowStyle
 import com.yunsvoid.schedulewidget.data.ScheduleDatabase
+import com.yunsvoid.schedulewidget.data.TextColorMode
 import com.yunsvoid.schedulewidget.data.WidgetBackgroundImage
 import com.yunsvoid.schedulewidget.data.WidgetSettings
 import com.yunsvoid.schedulewidget.data.WidgetSettingsData
@@ -56,18 +60,12 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * Home-screen countdown widget. Shows only items the user added on
- * purpose, nearest first, each with its countdown. Expired one-off
- * items never appear here.
- *
- * Background: by default an anime pink surface with sakura/star/note
- * decorations (Glance has no gradient fill, so the default is a solid
- * sakura pink). If the user picked a background image in the app, the
- * pre-rounded, mask-baked bitmap is drawn full-bleed behind the text.
+ * Home-screen countdown widget. Only user-added items, pinned first,
+ * then nearest first. Fully customizable via WidgetSettingsData and
+ * adaptive from a tiny 2x1 strip up to a large card.
  */
 class ScheduleWidget : GlanceAppWidget() {
 
-    // Exact size so the row count adapts when the user resizes.
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -85,18 +83,10 @@ class ScheduleWidget : GlanceAppWidget() {
             null
         }
         provideContent {
-            WidgetContent(
-                items = items,
-                today = today,
-                settings = settings,
-                backgroundBitmap = backgroundBitmap
-            )
+            WidgetContent(items, today, settings, backgroundBitmap)
         }
     }
 }
-
-private val AccentPink = Color(0xFFFF7FA5)
-private val DefaultBg = Color(0xFFFFE9F4)
 
 private fun glanceEventColor(key: String): Color = when (key) {
     EventColor.PINK -> Color(0xFFFF7FA5)
@@ -106,19 +96,43 @@ private fun glanceEventColor(key: String): Color = when (key) {
     else -> Color(0xFF5EB1F7)
 }
 
-/** Text colors resolved from the background settings. */
-private class WidgetPalette(settings: WidgetSettingsData, hasBitmap: Boolean) {
-    private val lightText = hasBitmap && settings.lightText
-    val primary: ColorProvider = ColorProvider(
-        if (lightText) Color.White else Color(0xFF4A2B3D)
+private class WidgetPalette(
+    private val settings: WidgetSettingsData,
+    hasBitmap: Boolean
+) {
+    private val preset = settings.preset
+    private val lightText = when (settings.textColorMode) {
+        TextColorMode.LIGHT -> true
+        TextColorMode.DARK -> false
+        else -> if (hasBitmap) false else preset.isDark
+    }
+    val primary = ColorProvider(
+        when {
+            settings.textColorMode == TextColorMode.THEME && !hasBitmap -> preset.primaryText
+            lightText -> Color.White
+            else -> Color(0xFF4A2B3D)
+        }
     )
-    val secondary: ColorProvider = ColorProvider(
-        if (lightText) Color(0xE6FFFFFF) else Color(0xFF9A6B84)
+    val secondary = ColorProvider(
+        when {
+            settings.textColorMode == TextColorMode.THEME && !hasBitmap -> preset.secondaryText
+            lightText -> Color(0xE6FFFFFF)
+            else -> Color(0xFF9A6B84)
+        }
     )
-    val accent: ColorProvider = ColorProvider(
-        if (lightText) Color(0xFFFFB9D2) else Color(0xFFF0567E)
-    )
-    val birthdayBg: Color = if (lightText) Color(0x66FF7FA5) else Color(0xE6FFDCE9)
+    val accentColor: Color = when (settings.countdownColor) {
+        CountdownColor.PINK -> Color(0xFFF0567E)
+        CountdownColor.PURPLE -> Color(0xFF8B5CF6)
+        CountdownColor.BLUE -> Color(0xFF2E8FE8)
+        CountdownColor.ORANGE -> Color(0xFFF07830)
+        else -> if (lightText && hasBitmap) Color(0xFFFFB9D2) else preset.accent
+    }
+    val accent = ColorProvider(accentColor)
+    val birthdayBg: Color =
+        if (lightText) Color(0x66FF7FA5) else Color(0xE6FFDCE9)
+    val capsuleBg: Color =
+        if (lightText) Color(0x4D000000) else Color(0xB3FFFFFF)
+    val background: Color = preset.background.copy(alpha = settings.widgetOpacity)
 }
 
 @Composable
@@ -130,120 +144,164 @@ private fun WidgetContent(
 ) {
     val context = LocalContext.current
     val palette = WidgetPalette(settings, backgroundBitmap != null)
+    val radius = settings.cornerRadiusDp.dp
+    val scale = settings.fontScale
+    val size = LocalSize.current
+    val compact = size.height < 95.dp          // ~1 cell tall strip
+    val narrow = size.width < 190.dp           // ~2 cells wide
+    val showHeader = settings.showHeader && !compact
+
     val openAppIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-            Intent.FLAG_ACTIVITY_SINGLE_TOP
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
     val openAddIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-            Intent.FLAG_ACTIVITY_SINGLE_TOP
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(MainActivity.EXTRA_OPEN_ADD, true)
     }
 
-    val height = LocalSize.current.height
+    val rowGap = if (settings.compactRows) 4.dp else 8.dp
     val maxRows = when {
-        height < 170.dp -> 2
-        height < 240.dp -> 3
-        height < 320.dp -> 4
-        else -> 6
+        compact -> 1
+        size.height < 150.dp -> 2
+        size.height < 210.dp -> 3
+        size.height < 300.dp -> 4
+        size.height < 400.dp -> 6
+        else -> 8
     }
 
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(24.dp)
+            .cornerRadius(radius)
             .clickable(actionStartActivity(openAppIntent))
     ) {
         if (backgroundBitmap != null) {
-            // Bitmap is pre-rounded with the mask baked in (see
-            // WidgetBackgroundImage); Crop fills any widget size.
             Image(
                 provider = ImageProvider(backgroundBitmap),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = GlanceModifier.fillMaxSize().cornerRadius(24.dp)
+                modifier = GlanceModifier.fillMaxSize().cornerRadius(radius)
             )
         } else {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(DefaultBg)
-                    .cornerRadius(24.dp),
+                    .background(palette.background)
+                    .cornerRadius(radius),
                 contentAlignment = Alignment.BottomEnd
             ) {
-                Text(
-                    text = "🌸✨♪",
-                    style = TextStyle(fontSize = 15.sp),
-                    modifier = GlanceModifier
-                        .padding(end = 14.dp, bottom = 10.dp)
-                )
+                if (settings.showDecor && !compact) {
+                    Text(
+                        text = "🌸✨♪",
+                        style = TextStyle(fontSize = (15 * scale).sp),
+                        modifier = GlanceModifier.padding(end = 14.dp, bottom = 10.dp)
+                    )
+                }
             }
         }
 
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(
+                    horizontal = if (compact || narrow) 12.dp else 18.dp,
+                    vertical = if (compact) 8.dp else 16.dp
+                ),
+            horizontalAlignment = if (settings.alignCenter) {
+                Alignment.Horizontal.CenterHorizontally
+            } else {
+                Alignment.Horizontal.Start
+            },
+            verticalAlignment = if (compact) {
+                Alignment.Vertical.CenterVertically
+            } else {
+                Alignment.Vertical.Top
+            }
         ) {
-            // Header: big date + weekday, pink "+" quick-add on the right.
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Vertical.CenterVertically
-            ) {
-                Text(
-                    text = "${today.monthValue}月${today.dayOfMonth}日",
-                    style = TextStyle(
-                        color = palette.primary,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(GlanceModifier.width(8.dp))
-                Text(
-                    text = weekdayLabel(today),
-                    style = TextStyle(color = palette.secondary, fontSize = 14.sp)
-                )
-                Spacer(GlanceModifier.defaultWeight())
-                Box(
-                    modifier = GlanceModifier
-                        .size(36.dp)
-                        .background(AccentPink)
-                        .cornerRadius(18.dp)
-                        .clickable(actionStartActivity(openAddIntent)),
-                    contentAlignment = Alignment.Center
+            if (showHeader) {
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
                 ) {
                     Text(
-                        text = "+",
+                        text = "${today.monthValue}月${today.dayOfMonth}日",
                         style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontSize = 22.sp,
+                            color = palette.primary,
+                            fontSize = ((if (narrow) 22 else 28) * scale).sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
+                    if (!narrow) {
+                        Spacer(GlanceModifier.width(8.dp))
+                        Text(
+                            text = weekdayLabel(today),
+                            style = TextStyle(
+                                color = palette.secondary,
+                                fontSize = (14 * scale).sp
+                            )
+                        )
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    if (settings.showPlus) {
+                        Box(
+                            modifier = GlanceModifier
+                                .size(36.dp)
+                                .background(palette.accentColor)
+                                .cornerRadius(18.dp)
+                                .clickable(actionStartActivity(openAddIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+",
+                                style = TextStyle(
+                                    color = ColorProvider(Color.White),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
                 }
+                if (settings.showDecor) {
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text(
+                        text = "🌸 我的倒计时 ♪",
+                        style = TextStyle(
+                            color = palette.secondary,
+                            fontSize = (13 * scale).sp,
+                            textAlign = if (settings.alignCenter) {
+                                TextAlign.Center
+                            } else {
+                                TextAlign.Start
+                            }
+                        )
+                    )
+                }
+                Spacer(GlanceModifier.height(if (settings.compactRows) 6.dp else 10.dp))
             }
-            Spacer(GlanceModifier.height(2.dp))
-            Text(
-                text = "🌸 我的倒计时 ♪",
-                style = TextStyle(color = palette.secondary, fontSize = 13.sp)
-            )
-            Spacer(GlanceModifier.height(10.dp))
 
             if (items.isEmpty()) {
                 Text(
-                    text = "暂无事项，点＋添加 🌸",
-                    style = TextStyle(color = palette.secondary, fontSize = 15.sp)
+                    text = if (compact) "暂无事项 🌸" else "暂无事项，点＋添加 🌸",
+                    style = TextStyle(
+                        color = palette.secondary,
+                        fontSize = (15 * scale).sp
+                    ),
+                    maxLines = 1
                 )
             } else {
                 items.take(maxRows).forEachIndexed { index, item ->
-                    if (index > 0) Spacer(GlanceModifier.height(8.dp))
-                    if (item.event.isBirthday) {
-                        BirthdayRow(item = item, today = today, palette = palette)
-                    } else {
-                        NormalRow(item = item, today = today, palette = palette)
-                    }
+                    if (index > 0) Spacer(GlanceModifier.height(rowGap))
+                    CountdownRow(
+                        item = item,
+                        today = today,
+                        settings = settings,
+                        palette = palette,
+                        compact = compact,
+                        narrow = narrow
+                    )
                 }
             }
         }
@@ -251,85 +309,100 @@ private fun WidgetContent(
 }
 
 @Composable
-private fun NormalRow(item: CountdownItem, today: LocalDate, palette: WidgetPalette) {
+private fun CountdownRow(
+    item: CountdownItem,
+    today: LocalDate,
+    settings: WidgetSettingsData,
+    palette: WidgetPalette,
+    compact: Boolean,
+    narrow: Boolean
+) {
     val event = item.event
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Vertical.CenterVertically
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .width(4.dp)
-                .height(34.dp)
-                .background(glanceEventColor(event.color))
-                .cornerRadius(2.dp)
-        ) {}
-        Spacer(GlanceModifier.width(10.dp))
-        Column(modifier = GlanceModifier.defaultWeight()) {
-            Text(
-                text = if (item.isToday) todayTitle(event) else event.title,
-                style = TextStyle(
-                    color = palette.primary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                maxLines = 1
-            )
-            Text(
-                text = dateLabel(item.occurrenceDate, today),
-                style = TextStyle(color = palette.secondary, fontSize = 12.sp),
-                maxLines = 1
-            )
-        }
-        Spacer(GlanceModifier.width(8.dp))
-        Text(
-            text = countdownLabel(item.daysUntil),
-            style = TextStyle(
-                color = ColorProvider(glanceEventColor(event.color)),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-        )
+    val scale = settings.fontScale
+    val titleSize = ((if (compact) 15 else 16) * scale).sp
+    val label = when {
+        item.isToday && event.isBirthday && !compact -> "全天"
+        else -> countdownLabel(item.daysUntil, settings.countdownStyle)
     }
-}
+    val title = if (item.isToday) todayTitle(event) else event.title
+    val capsule = settings.rowStyle == RowStyle.CAPSULE || event.isBirthday
 
-@Composable
-private fun BirthdayRow(item: CountdownItem, today: LocalDate, palette: WidgetPalette) {
-    val event = item.event
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .background(palette.birthdayBg)
+    var rowModifier = GlanceModifier.fillMaxWidth()
+    if (capsule) {
+        rowModifier = rowModifier
+            .background(if (event.isBirthday) palette.birthdayBg else palette.capsuleBg)
             .cornerRadius(16.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                horizontal = 12.dp,
+                vertical = if (settings.compactRows || compact) 6.dp else 10.dp
+            )
+    }
+
+    Row(
+        modifier = rowModifier,
         verticalAlignment = Alignment.Vertical.CenterVertically
     ) {
-        Text(text = "🎂", style = TextStyle(fontSize = 22.sp))
-        Spacer(GlanceModifier.width(10.dp))
+        val icon = event.displayIcon
+        if (icon.isNotEmpty()) {
+            Text(text = icon, style = TextStyle(fontSize = ((if (compact) 17 else 20) * scale).sp))
+            Spacer(GlanceModifier.width(8.dp))
+        } else if (!compact) {
+            Box(
+                modifier = GlanceModifier
+                    .width(4.dp)
+                    .height(34.dp)
+                    .background(glanceEventColor(event.color))
+                    .cornerRadius(2.dp)
+            ) {}
+            Spacer(GlanceModifier.width(10.dp))
+        }
+        if (event.pinned && !compact) {
+            Text(text = "📌", style = TextStyle(fontSize = (12 * scale).sp))
+            Spacer(GlanceModifier.width(4.dp))
+        }
         Column(modifier = GlanceModifier.defaultWeight()) {
             Text(
-                text = if (item.isToday) todayTitle(event) else event.title,
+                text = title,
                 style = TextStyle(
                     color = palette.primary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = titleSize,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = if (settings.alignCenter) TextAlign.Center else TextAlign.Start
                 ),
                 maxLines = 1
             )
-            Text(
-                text = "${dateLabel(item.occurrenceDate, today)} · 全天",
-                style = TextStyle(color = palette.secondary, fontSize = 12.sp),
-                maxLines = 1
-            )
+            if (!compact && !narrow && settings.showDate) {
+                Text(
+                    text = dateLabel(item.occurrenceDate, today) +
+                        if (event.isBirthday) " · 全天" else "",
+                    style = TextStyle(
+                        color = palette.secondary,
+                        fontSize = (12 * scale).sp,
+                        textAlign = if (settings.alignCenter) {
+                            TextAlign.Center
+                        } else {
+                            TextAlign.Start
+                        }
+                    ),
+                    maxLines = 1
+                )
+            }
         }
         Spacer(GlanceModifier.width(8.dp))
         Text(
-            text = if (item.isToday) "全天" else countdownLabel(item.daysUntil),
+            text = label,
             style = TextStyle(
-                color = palette.accent,
-                fontSize = 16.sp,
+                color = if (settings.countdownColor == CountdownColor.THEME &&
+                    !event.isBirthday
+                ) {
+                    ColorProvider(glanceEventColor(event.color))
+                } else {
+                    palette.accent
+                },
+                fontSize = ((if (compact) 15 else 16) * scale).sp,
                 fontWeight = FontWeight.Bold
-            )
+            ),
+            maxLines = 1
         )
     }
 }

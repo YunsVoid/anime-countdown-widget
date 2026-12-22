@@ -41,10 +41,15 @@ data class ScheduleEvent(
     val type: String = EventType.NORMAL,
     val color: String = EventColor.BLUE,
     val repeatYearly: Boolean = false,
+    /** Optional emoji icon chosen by the user; blank = default. */
+    val icon: String = "",
+    /** Pinned items show first in the widget even if farther away. */
+    val pinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(dateEpochDay)
     val isBirthday: Boolean get() = type == EventType.BIRTHDAY
+    val displayIcon: String get() = icon.ifBlank { if (isBirthday) "🎂" else "" }
 }
 
 @Dao
@@ -60,4 +65,9 @@ interface ScheduleDao {
 
     @Delete
     suspend fun delete(event: ScheduleEvent)
+}
+
+/** Emoji icon choices for the editor. */
+object EventIcon {
+    val ALL = listOf("", "🎂", "📝", "✈️", "❤️", "⭐", "🎓", "💼", "🎮")
 }

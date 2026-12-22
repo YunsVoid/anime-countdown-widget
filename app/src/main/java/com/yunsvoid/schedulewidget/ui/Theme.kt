@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.yunsvoid.schedulewidget.data.EventColor
+import com.yunsvoid.schedulewidget.data.ThemePreset
+import com.yunsvoid.schedulewidget.data.ThemePresets
 
 /**
  * Anime-style palette: pink + white + light purple, sakura/star/note
@@ -72,10 +74,28 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun ScheduleWidgetTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) DarkColors else LightColors
+fun ScheduleWidgetTheme(
+    preset: ThemePreset = ThemePresets.ALL.first(),
+    content: @Composable () -> Unit
+) {
+    val systemDark = isSystemInDarkTheme()
+    val base = if (systemDark || preset.isDark) DarkColors else LightColors
+    val colors = base.copy(
+        primary = preset.accent,
+        background = if (systemDark && !preset.isDark) base.background else preset.background,
+        onBackground = if (systemDark && !preset.isDark) base.onBackground else preset.primaryText,
+        primaryContainer = preset.backgroundAlt,
+        outline = preset.accent.copy(alpha = 0.5f)
+    )
     MaterialTheme(colorScheme = colors, content = content)
 }
+
+/** App background gradient following the chosen theme preset. */
+fun themeGradient(preset: ThemePreset, dark: Boolean): Brush =
+    if (dark && !preset.isDark) AnimeGradientDark
+    else Brush.linearGradient(
+        listOf(preset.backgroundAlt, preset.background, preset.backgroundAlt.copy(alpha = 0.6f))
+    )
 
 /** Maps a stored color key to a Compose color (shared by app UI). */
 fun eventColor(key: String): Color = when (key) {

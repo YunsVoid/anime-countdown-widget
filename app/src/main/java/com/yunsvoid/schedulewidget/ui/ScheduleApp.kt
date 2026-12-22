@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
@@ -77,12 +78,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yunsvoid.schedulewidget.data.CountdownColor
 import com.yunsvoid.schedulewidget.data.EventColor
+import com.yunsvoid.schedulewidget.data.EventIcon
+import com.yunsvoid.schedulewidget.data.RowStyle
+import com.yunsvoid.schedulewidget.data.TextColorMode
+import com.yunsvoid.schedulewidget.data.ThemePresets
 import com.yunsvoid.schedulewidget.data.EventType
 import com.yunsvoid.schedulewidget.data.ScheduleEvent
 import com.yunsvoid.schedulewidget.data.WidgetSettings
 import com.yunsvoid.schedulewidget.data.WidgetSettingsData
 import com.yunsvoid.schedulewidget.domain.CountdownItem
+import com.yunsvoid.schedulewidget.domain.CountdownStyle
+import com.yunsvoid.schedulewidget.domain.weekdayLabel
 import com.yunsvoid.schedulewidget.domain.countdownLabel
 import com.yunsvoid.schedulewidget.domain.dateLabel
 import com.yunsvoid.schedulewidget.domain.daysBetween
@@ -135,7 +143,7 @@ fun ScheduleApp(
                     editorInitialDate = selectedDate
                     showEditor = true
                 },
-                containerColor = AccentPinkDeep,
+                containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White,
                 shape = CircleShape
             ) {
@@ -146,7 +154,7 @@ fun ScheduleApp(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isSystemInDarkTheme()) AnimeGradientDark else AnimeGradient)
+                .background(themeGradient(widgetSettings.preset, isSystemInDarkTheme()))
                 .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -196,13 +204,14 @@ fun ScheduleApp(
             }
 
             item {
-                WidgetBackgroundCard(
+                WidgetCustomizeCard(
                     settings = widgetSettings,
                     backgroundVersion = backgroundVersion,
+                    countdowns = countdowns,
+                    today = today,
                     onPickImage = { uri -> viewModel.setWidgetBackground(uri) },
                     onClearImage = { viewModel.clearWidgetBackground() },
-                    onOverlayChange = { viewModel.setOverlayAlpha(it) },
-                    onLightTextChange = { viewModel.setLightText(it) }
+                    onUpdate = { transform -> viewModel.updateWidgetSettings(transform) }
                 )
             }
 
@@ -247,7 +256,7 @@ fun ScheduleApp(
             }
 
             items(countdowns, key = { it.event.id }) { item ->
-                CountdownCard(item = item, today = today) {
+                CountdownCard(item = item, today = today, settings = widgetSettings) {
                     editingEvent = item.event
                     editorInitialDate = item.event.date
                     showEditor = true
@@ -370,11 +379,11 @@ private fun MonthCalendarCard(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isSelected) AccentPinkDeep else Color.Transparent
+                                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
                                         )
                                         .then(
                                             if (isToday && !isSelected) {
-                                                Modifier.border(1.5.dp, AccentPinkDeep, CircleShape)
+                                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                             } else {
                                                 Modifier
                                             }
@@ -392,7 +401,7 @@ private fun MonthCalendarCard(
                                         },
                                         color = when {
                                             isSelected -> Color.White
-                                            isToday -> AccentPinkDeep
+                                            isToday -> MaterialTheme.colorScheme.primary
                                             else -> MaterialTheme.colorScheme.onSurface
                                         }
                                     )
@@ -417,7 +426,7 @@ private fun MonthCalendarCard(
 }
 
 @Composable
-private fun CountdownCard(item: CountdownItem, today: LocalDate, onClick: () -> Unit) {
+private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: WidgetSettingsData, onClick: () -> Unit) {
     val event = item.event
     val isBirthday = event.isBirthday
     Card(
@@ -437,8 +446,8 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, onClick: () -> 
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            if (isBirthday) {
-                Text("🎂", fontSize = 26.sp)
+            if (event.displayIcon.isNotEmpty()) {
+                Text(event.displayIcon, fontSize = 26.sp)
                 Spacer(Modifier.width(12.dp))
             } else {
                 Box(
@@ -461,6 +470,7 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, onClick: () -> 
                 )
                 val subtitle = buildString {
                     append(dateLabel(item.occurrenceDate, today))
+                    if (event.pinned) append(" · 📌置顶")
                     if (event.repeatYearly) append(" · 每年重复")
                     if (event.note.isNotBlank()) append(" · ${event.note}")
                 }
@@ -474,10 +484,10 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, onClick: () -> 
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = countdownLabel(item.daysUntil),
+                text = countdownLabel(item.daysUntil, settings.countdownStyle),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isBirthday) AccentPinkDeep else eventColor(event.color)
+                color = if (isBirthday) MaterialTheme.colorScheme.primary else eventColor(event.color)
             )
         }
     }
@@ -530,38 +540,119 @@ private fun ExpiredCard(event: ScheduleEvent, today: LocalDate, onClick: () -> U
 }
 
 @Composable
-private fun WidgetBackgroundCard(
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp)
+    )
+}
+
+@Composable
+private fun ChipChoices(
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.chunked(3).forEach { rowOptions ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowOptions.forEach { (key, label) ->
+                    FilterChip(
+                        selected = selected == key,
+                        onClick = { onSelect(key) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    enabled: Boolean = true,
+    onFinished: (Float) -> Unit
+) {
+    var local by remember(value) { mutableStateOf(value) }
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Text(text = valueText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = local,
+            onValueChange = { local = it },
+            onValueChangeFinished = { onFinished(local) },
+            valueRange = range,
+            enabled = enabled
+        )
+    }
+}
+
+/** "小部件装扮": live preview + every customization control. */
+@Composable
+private fun WidgetCustomizeCard(
     settings: WidgetSettingsData,
     backgroundVersion: Int,
+    countdowns: List<CountdownItem>,
+    today: LocalDate,
     onPickImage: (android.net.Uri) -> Unit,
     onClearImage: () -> Unit,
-    onOverlayChange: (Float) -> Unit,
-    onLightTextChange: (Boolean) -> Unit
+    onUpdate: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit
 ) {
     val context = LocalContext.current
-    // System Photo Picker: no gallery permission needed.
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) onPickImage(uri)
-    }
+    ) { uri -> if (uri != null) onPickImage(uri) }
 
-    var sliderValue by remember(settings.overlayAlpha) {
-        mutableStateOf(settings.overlayAlpha)
-    }
     val previewBitmap = remember(backgroundVersion, settings.hasCustomBackground) {
         if (settings.hasCustomBackground) {
             val file = WidgetSettings.backgroundFile(context)
             if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-        } else {
-            null
-        }
+        } else null
     }
-    val previewTextColor = if (settings.hasCustomBackground && settings.lightText) {
-        Color.White
-    } else {
-        Color(0xFF4A2B3D)
+    val preset = settings.preset
+    val lightText = when (settings.textColorMode) {
+        TextColorMode.LIGHT -> true
+        TextColorMode.DARK -> false
+        else -> if (previewBitmap != null) false else preset.isDark
     }
+    val previewText = if (lightText) Color.White else preset.primaryText
+    val previewSub = if (lightText) Color.White.copy(alpha = 0.8f) else preset.secondaryText
+    val countdownColor = when (settings.countdownColor) {
+        CountdownColor.PINK -> Color(0xFFF0567E)
+        CountdownColor.PURPLE -> Color(0xFF8B5CF6)
+        CountdownColor.BLUE -> Color(0xFF2E8FE8)
+        CountdownColor.ORANGE -> Color(0xFFF07830)
+        else -> preset.accent
+    }
+    val scale = settings.fontScale
 
     Card(
         shape = RoundedCornerShape(24.dp),
@@ -572,68 +663,143 @@ private fun WidgetBackgroundCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "小部件背景 🌸",
+                text = "小部件装扮 🎨",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            Text(
+                text = "小部件可拉到很小（约2×1只显示最近一条），下面所有设置实时预览、立即同步到桌面。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-            // Live preview approximating the widget.
+            // ---- Live preview simulating the widget ----
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AnimeGradient)
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(settings.cornerRadiusDp.dp))
+                    .background(preset.background.copy(alpha = settings.widgetOpacity))
             ) {
                 if (previewBitmap != null) {
                     Image(
                         bitmap = previewBitmap.asImageBitmap(),
                         contentDescription = "小部件背景预览",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(settings.widgetOpacity)
+                            .blur((settings.blurAmount * 18).dp)
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                (if (settings.lightText) Color.Black else Color.White)
-                                    .copy(alpha = sliderValue)
+                                (if (lightText) Color.Black else Color.White)
+                                    .copy(alpha = settings.overlayAlpha)
                             )
                     )
                 }
-                Text(
-                    text = "🌸✨♪",
-                    fontSize = 16.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                )
-                Column(modifier = Modifier.padding(16.dp)) {
+                if (settings.showDecor) {
                     Text(
-                        text = "1月11日 星期一",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = previewTextColor
+                        text = "🌸✨♪",
+                        fontSize = 16.sp,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
                     )
-                    Text(
-                        text = "我的倒计时",
-                        fontSize = 12.sp,
-                        color = previewTextColor.copy(alpha = 0.75f)
+                }
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    horizontalAlignment = if (settings.alignCenter) {
+                        Alignment.CenterHorizontally
+                    } else {
+                        Alignment.Start
+                    },
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (settings.compactRows) 4.dp else 8.dp
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "🎂 朋友生日    还有19天",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = previewTextColor
-                    )
+                ) {
+                    if (settings.showHeader) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${today.monthValue}月${today.dayOfMonth}日 ${weekdayLabel(today)}",
+                                fontSize = (22 * scale).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = previewText
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (settings.showPlus) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.accent)
+                                ) {
+                                    Text("+", color = Color.White, fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        if (settings.showDecor) {
+                            Text(
+                                text = "🌸 我的倒计时 ♪",
+                                fontSize = (12 * scale).sp,
+                                color = previewSub
+                            )
+                        }
+                    }
+                    val previewItems = countdowns.take(2)
+                    if (previewItems.isEmpty()) {
+                        PreviewRow(
+                            title = "🎂 朋友生日", date = "1月11日 · 全天",
+                            label = countdownLabel(19, settings.countdownStyle),
+                            settings = settings, textColor = previewText,
+                            subColor = previewSub, labelColor = countdownColor,
+                            capsuleBg = Color(0xE6FFDCE9)
+                        )
+                        PreviewRow(
+                            title = "📝 交周报", date = "12月28日",
+                            label = countdownLabel(5, settings.countdownStyle),
+                            settings = settings, textColor = previewText,
+                            subColor = previewSub, labelColor = countdownColor,
+                            capsuleBg = if (lightText) Color(0x4D000000) else Color(0xB3FFFFFF)
+                        )
+                    } else {
+                        previewItems.forEach { item ->
+                            PreviewRow(
+                                title = (item.event.displayIcon + " " +
+                                    if (item.isToday) todayTitle(item.event) else item.event.title).trim(),
+                                date = dateLabel(item.occurrenceDate, today),
+                                label = countdownLabel(item.daysUntil, settings.countdownStyle),
+                                settings = settings, textColor = previewText,
+                                subColor = previewSub, labelColor = countdownColor,
+                                capsuleBg = if (item.event.isBirthday) {
+                                    Color(0xE6FFDCE9)
+                                } else if (lightText) {
+                                    Color(0x4D000000)
+                                } else {
+                                    Color(0xB3FFFFFF)
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
+            // ---- Background ----
+            SectionLabel("主题色（无背景图时，软件界面跟随）")
+            ChipChoices(
+                options = ThemePresets.ALL.map { it.key to it.label },
+                selected = settings.themePreset,
+                onSelect = { key -> onUpdate { it.copy(themePreset = key) } }
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = {
@@ -644,55 +810,101 @@ private fun WidgetBackgroundCard(
                         )
                     },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("选择背景图")
-                }
+                ) { Text("选择背景图") }
                 OutlinedButton(
                     onClick = onClearImage,
                     enabled = settings.hasCustomBackground,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("恢复默认")
-                }
+                ) { Text("恢复默认背景") }
+            }
+            SliderRow(
+                label = "遮罩浓度", value = settings.overlayAlpha,
+                range = 0f..0.8f,
+                valueText = "${(settings.overlayAlpha * 100).toInt()}%",
+                enabled = settings.hasCustomBackground
+            ) { v -> onUpdate { it.copy(overlayAlpha = v) } }
+            SliderRow(
+                label = "背景图模糊", value = settings.blurAmount,
+                range = 0f..1f,
+                valueText = "${(settings.blurAmount * 100).toInt()}%",
+                enabled = settings.hasCustomBackground
+            ) { v -> onUpdate { it.copy(blurAmount = v) } }
+            SliderRow(
+                label = "小部件透明度", value = settings.widgetOpacity,
+                range = 0.3f..1f,
+                valueText = "${(settings.widgetOpacity * 100).toInt()}%"
+            ) { v -> onUpdate { it.copy(widgetOpacity = v) } }
+
+            // ---- Text & layout ----
+            SectionLabel("文字颜色")
+            ChipChoices(
+                options = listOf(
+                    TextColorMode.DARK to "深色", TextColorMode.LIGHT to "浅色",
+                    TextColorMode.THEME to "跟随主题"
+                ),
+                selected = settings.textColorMode,
+                onSelect = { key -> onUpdate { it.copy(textColorMode = key) } }
+            )
+            SectionLabel("倒计时数字颜色")
+            ChipChoices(
+                options = listOf(
+                    CountdownColor.THEME to "跟随主题", CountdownColor.PINK to "粉",
+                    CountdownColor.PURPLE to "紫", CountdownColor.BLUE to "蓝",
+                    CountdownColor.ORANGE to "橙"
+                ),
+                selected = settings.countdownColor,
+                onSelect = { key -> onUpdate { it.copy(countdownColor = key) } }
+            )
+            SliderRow(
+                label = "字号大小", value = settings.fontScale,
+                range = 0.8f..1.3f,
+                valueText = "${(settings.fontScale * 100).toInt()}%"
+            ) { v -> onUpdate { it.copy(fontScale = v) } }
+            SliderRow(
+                label = "圆角大小", value = settings.cornerRadiusDp.toFloat(),
+                range = 0f..32f,
+                valueText = "${settings.cornerRadiusDp}dp"
+            ) { v -> onUpdate { it.copy(cornerRadiusDp = v.toInt()) } }
+
+            SectionLabel("显示开关")
+            SwitchRow("顶部日期标题行", settings.showHeader) { v ->
+                onUpdate { it.copy(showHeader = v) }
+            }
+            SwitchRow("「＋」快速添加按钮", settings.showPlus) { v ->
+                onUpdate { it.copy(showPlus = v) }
+            }
+            SwitchRow("装饰 🌸✨♪", settings.showDecor) { v ->
+                onUpdate { it.copy(showDecor = v) }
+            }
+            SwitchRow("每条的日期小字", settings.showDate) { v ->
+                onUpdate { it.copy(showDate = v) }
+            }
+            SwitchRow("居中对齐", settings.alignCenter) { v ->
+                onUpdate { it.copy(alignCenter = v) }
+            }
+            SwitchRow("紧凑行间距", settings.compactRows) { v ->
+                onUpdate { it.copy(compactRows = v) }
             }
 
-            Column {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "遮罩浓度",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "${(sliderValue * 100).toInt()}%",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Slider(
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
-                    onValueChangeFinished = { onOverlayChange(sliderValue) },
-                    valueRange = 0f..0.8f,
-                    enabled = settings.hasCustomBackground
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("文字颜色", color = MaterialTheme.colorScheme.onSurface)
-                FilterChip(
-                    selected = !settings.lightText,
-                    onClick = { onLightTextChange(false) },
-                    label = { Text("深色文字") }
-                )
-                FilterChip(
-                    selected = settings.lightText,
-                    onClick = { onLightTextChange(true) },
-                    label = { Text("浅色文字") }
-                )
-            }
+            SectionLabel("倒计时文案")
+            ChipChoices(
+                options = listOf(
+                    CountdownStyle.REMAIN to "还有19天",
+                    CountdownStyle.AFTER to "19天后",
+                    CountdownStyle.DDAY to "D-19"
+                ),
+                selected = settings.countdownStyle,
+                onSelect = { key -> onUpdate { it.copy(countdownStyle = key) } }
+            )
+            SectionLabel("行样式")
+            ChipChoices(
+                options = listOf(
+                    RowStyle.PLAIN to "纯文字行",
+                    RowStyle.CAPSULE to "半透明胶囊卡"
+                ),
+                selected = settings.rowStyle,
+                onSelect = { key -> onUpdate { it.copy(rowStyle = key) } }
+            )
 
             Text(
                 text = "选图走系统相册选择器，不需要相册权限；图片只存在本机，不联网。",
@@ -702,6 +914,64 @@ private fun WidgetBackgroundCard(
         }
     }
 }
+
+@Composable
+private fun PreviewRow(
+    title: String,
+    date: String,
+    label: String,
+    settings: WidgetSettingsData,
+    textColor: Color,
+    subColor: Color,
+    labelColor: Color,
+    capsuleBg: Color
+) {
+    val capsule = settings.rowStyle == RowStyle.CAPSULE || capsuleBg == Color(0xE6FFDCE9)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (capsule) {
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(capsuleBg)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = (15 * settings.fontScale).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (settings.alignCenter) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (settings.showDate) {
+                Text(
+                    text = date,
+                    fontSize = (12 * settings.fontScale).sp,
+                    color = subColor,
+                    maxLines = 1,
+                    textAlign = if (settings.alignCenter) TextAlign.Center else TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = (15 * settings.fontScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = labelColor
+        )
+    }
+}
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -718,6 +988,8 @@ private fun EventEditorDialog(
     var type by remember { mutableStateOf(existing?.type ?: EventType.NORMAL) }
     var repeatYearly by remember { mutableStateOf(existing?.repeatYearly ?: false) }
     var color by remember { mutableStateOf(existing?.color ?: EventColor.BLUE) }
+    var icon by remember { mutableStateOf(existing?.icon ?: "") }
+    var pinned by remember { mutableStateOf(existing?.pinned ?: false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -824,6 +1096,36 @@ private fun EventEditorDialog(
                     }
                 }
 
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("图标", color = MaterialTheme.colorScheme.onSurface)
+                    EventIcon.ALL.chunked(5).forEach { rowIcons ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowIcons.forEach { emoji ->
+                                FilterChip(
+                                    selected = icon == emoji,
+                                    onClick = { icon = emoji },
+                                    label = { Text(if (emoji.isEmpty()) "无" else emoji) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("📌 置顶显示", color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "在小部件里优先显示，即使天数更远",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = pinned, onCheckedChange = { pinned = it })
+                }
+
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -842,6 +1144,8 @@ private fun EventEditorDialog(
                                 type = type,
                                 color = color,
                                 repeatYearly = repeatYearly,
+                                icon = icon,
+                                pinned = pinned,
                                 createdAt = existing?.createdAt ?: System.currentTimeMillis()
                             )
                         )

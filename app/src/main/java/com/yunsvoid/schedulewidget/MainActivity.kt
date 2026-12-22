@@ -5,9 +5,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yunsvoid.schedulewidget.ui.ScheduleViewModel
 import com.yunsvoid.schedulewidget.ui.ScheduleApp
 import com.yunsvoid.schedulewidget.ui.ScheduleWidgetTheme
 
@@ -26,8 +29,10 @@ class MainActivity : ComponentActivity() {
             openAddSignal++
         }
         setContent {
-            ScheduleWidgetTheme {
-                ScheduleApp(openAddSignal = openAddSignal)
+            val viewModel: ScheduleViewModel = viewModel()
+            val settings by viewModel.widgetSettings.collectAsState()
+            ScheduleWidgetTheme(preset = settings.preset) {
+                ScheduleApp(openAddSignal = openAddSignal, viewModel = viewModel)
             }
         }
     }

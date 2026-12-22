@@ -9,53 +9,159 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
+import com.yunsvoid.schedulewidget.domain.CountdownStyle
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
 
+/** Theme presets (used when no custom background image, and app UI). */
+data class ThemePreset(
+    val key: String,
+    val label: String,
+    val background: Color,
+    val backgroundAlt: Color,
+    val accent: Color,
+    val primaryText: Color,
+    val secondaryText: Color,
+    val isDark: Boolean = false
+)
+
+object ThemePresets {
+    const val SAKURA = "SAKURA"
+    const val GRAPE = "GRAPE"
+    const val SKY = "SKY"
+    const val MINT = "MINT"
+    const val PEACH = "PEACH"
+    const val NIGHT = "NIGHT"
+
+    val ALL = listOf(
+        ThemePreset(SAKURA, "樱花粉", Color(0xFFFFE9F4), Color(0xFFFFD6E8),
+            Color(0xFFF0567E), Color(0xFF4A2B3D), Color(0xFF9A6B84)),
+        ThemePreset(GRAPE, "葡萄紫", Color(0xFFF0E8FF), Color(0xFFDFCFFF),
+            Color(0xFF8B5CF6), Color(0xFF38244D), Color(0xFF7E6BA3)),
+        ThemePreset(SKY, "天空蓝", Color(0xFFE3F2FF), Color(0xFFC9E6FF),
+            Color(0xFF2E8FE8), Color(0xFF1D3550), Color(0xFF5F7E9E)),
+        ThemePreset(MINT, "薄荷绿", Color(0xFFE2F7EE), Color(0xFFC8F0DC),
+            Color(0xFF1FA97A), Color(0xFF1E4034), Color(0xFF5C8574)),
+        ThemePreset(PEACH, "蜜桃橙", Color(0xFFFFEFE3), Color(0xFFFFDFC4),
+            Color(0xFFF07830), Color(0xFF4D2E1A), Color(0xFFA37A5C)),
+        ThemePreset(NIGHT, "夜空", Color(0xFF232040), Color(0xFF171430),
+            Color(0xFFFFB9D2), Color(0xFFFFFFFF), Color(0xFFC9C2E8), isDark = true)
+    )
+
+    fun byKey(key: String): ThemePreset = ALL.firstOrNull { it.key == key } ?: ALL.first()
+}
+
+object TextColorMode {
+    const val DARK = "DARK"
+    const val LIGHT = "LIGHT"
+    const val THEME = "THEME"
+}
+
+object CountdownColor {
+    const val THEME = "THEME"
+    const val PINK = "PINK"
+    const val PURPLE = "PURPLE"
+    const val BLUE = "BLUE"
+    const val ORANGE = "ORANGE"
+}
+
+object RowStyle {
+    const val PLAIN = "PLAIN"
+    const val CAPSULE = "CAPSULE"
+}
+
 /**
- * Widget appearance settings, persisted in SharedPreferences.
- *
- * @param hasCustomBackground whether the user picked a background image
- * @param overlayAlpha mask concentration over the image, 0f..0.8f,
- *   baked into the bitmap handed to Glance so text stays readable
- * @param lightText true = white text (for dark images),
- *   false = dark text (for light images)
+ * All widget customization, persisted in SharedPreferences.
+ * Sliders are applied on release in the UI to avoid constant redraws.
  */
 data class WidgetSettingsData(
     val hasCustomBackground: Boolean = false,
+    /** Mask over the background image, 0f..0.8f, baked into bitmap. */
     val overlayAlpha: Float = 0.35f,
-    val lightText: Boolean = false
-)
+    /** Background image blur, 0f..1f, baked via downscale/upscale. */
+    val blurAmount: Float = 0f,
+    val themePreset: String = ThemePresets.SAKURA,
+    /** Overall widget background opacity, 0.3f..1f. */
+    val widgetOpacity: Float = 1f,
+    val textColorMode: String = TextColorMode.THEME,
+    val countdownColor: String = CountdownColor.THEME,
+    /** Font size scale, 0.8f..1.3f. */
+    val fontScale: Float = 1f,
+    /** Corner radius in dp, 0..32. */
+    val cornerRadiusDp: Int = 24,
+    val showHeader: Boolean = true,
+    val showPlus: Boolean = true,
+    val showDecor: Boolean = true,
+    val showDate: Boolean = true,
+    val countdownStyle: String = CountdownStyle.REMAIN,
+    val rowStyle: String = RowStyle.PLAIN,
+    val compactRows: Boolean = false,
+    val alignCenter: Boolean = false
+) {
+    val preset: ThemePreset get() = ThemePresets.byKey(themePreset)
+
+    /** Legacy helper: explicit light-text choice. */
+    val lightText: Boolean get() = textColorMode == TextColorMode.LIGHT ||
+        (textColorMode == TextColorMode.THEME && preset.isDark)
+}
 
 object WidgetSettings {
 
     private const val PREFS = "widget_settings"
-    private const val KEY_HAS_BG = "has_custom_background"
-    private const val KEY_OVERLAY = "overlay_alpha"
-    private const val KEY_LIGHT_TEXT = "light_text"
     private const val BG_FILE_NAME = "widget_background.jpg"
 
     fun load(context: Context): WidgetSettingsData {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Migrate old light_text boolean if new key absent.
+        val textMode = p.getString("text_color_mode", null)
+            ?: if (p.getBoolean("light_text", false)) TextColorMode.LIGHT else TextColorMode.THEME
         return WidgetSettingsData(
-            hasCustomBackground = prefs.getBoolean(KEY_HAS_BG, false) &&
+            hasCustomBackground = p.getBoolean("has_custom_background", false) &&
                 backgroundFile(context).exists(),
-            overlayAlpha = prefs.getFloat(KEY_OVERLAY, 0.35f).coerceIn(0f, 0.8f),
-            lightText = prefs.getBoolean(KEY_LIGHT_TEXT, false)
+            overlayAlpha = p.getFloat("overlay_alpha", 0.35f).coerceIn(0f, 0.8f),
+            blurAmount = p.getFloat("blur_amount", 0f).coerceIn(0f, 1f),
+            themePreset = p.getString("theme_preset", ThemePresets.SAKURA) ?: ThemePresets.SAKURA,
+            widgetOpacity = p.getFloat("widget_opacity", 1f).coerceIn(0.3f, 1f),
+            textColorMode = textMode,
+            countdownColor = p.getString("countdown_color", CountdownColor.THEME) ?: CountdownColor.THEME,
+            fontScale = p.getFloat("font_scale", 1f).coerceIn(0.8f, 1.3f),
+            cornerRadiusDp = p.getInt("corner_radius_dp", 24).coerceIn(0, 32),
+            showHeader = p.getBoolean("show_header", true),
+            showPlus = p.getBoolean("show_plus", true),
+            showDecor = p.getBoolean("show_decor", true),
+            showDate = p.getBoolean("show_date", true),
+            countdownStyle = p.getString("countdown_style", CountdownStyle.REMAIN) ?: CountdownStyle.REMAIN,
+            rowStyle = p.getString("row_style", RowStyle.PLAIN) ?: RowStyle.PLAIN,
+            compactRows = p.getBoolean("compact_rows", false),
+            alignCenter = p.getBoolean("align_center", false)
         )
     }
 
-    fun save(context: Context, settings: WidgetSettingsData) {
+    fun save(context: Context, s: WidgetSettingsData) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_HAS_BG, settings.hasCustomBackground)
-            .putFloat(KEY_OVERLAY, settings.overlayAlpha.coerceIn(0f, 0.8f))
-            .putBoolean(KEY_LIGHT_TEXT, settings.lightText)
+            .putBoolean("has_custom_background", s.hasCustomBackground)
+            .putFloat("overlay_alpha", s.overlayAlpha.coerceIn(0f, 0.8f))
+            .putFloat("blur_amount", s.blurAmount.coerceIn(0f, 1f))
+            .putString("theme_preset", s.themePreset)
+            .putFloat("widget_opacity", s.widgetOpacity.coerceIn(0.3f, 1f))
+            .putString("text_color_mode", s.textColorMode)
+            .putString("countdown_color", s.countdownColor)
+            .putFloat("font_scale", s.fontScale.coerceIn(0.8f, 1.3f))
+            .putInt("corner_radius_dp", s.cornerRadiusDp.coerceIn(0, 32))
+            .putBoolean("show_header", s.showHeader)
+            .putBoolean("show_plus", s.showPlus)
+            .putBoolean("show_decor", s.showDecor)
+            .putBoolean("show_date", s.showDate)
+            .putString("countdown_style", s.countdownStyle)
+            .putString("row_style", s.rowStyle)
+            .putBoolean("compact_rows", s.compactRows)
+            .putBoolean("align_center", s.alignCenter)
             .apply()
     }
 
-    fun backgroundFile(context: Context): File =
-        File(context.filesDir, BG_FILE_NAME)
+    fun backgroundFile(context: Context): File = File(context.filesDir, BG_FILE_NAME)
 
     fun clearBackground(context: Context) {
         backgroundFile(context).delete()
@@ -64,14 +170,10 @@ object WidgetSettings {
 }
 
 /**
- * Copies a picked image into internal storage, downscaled and
- * JPEG-compressed, and prepares the bitmap handed to Glance.
- *
- * Glance/RemoteViews cannot clip a bitmap to rounded corners reliably,
- * so the bitmap itself is pre-rounded (transparent corners) and the
- * readability mask is baked in before it is passed to ImageProvider.
- * The widget bitmap is also capped in size: RemoteViews payloads have
- * a hard transaction limit, so a full-resolution photo would fail.
+ * Copies a picked image into internal storage and prepares the bitmap
+ * handed to Glance: downscaled, center-cropped, blurred (optional),
+ * corners pre-rounded, mask + opacity baked in. Glance/RemoteViews
+ * cannot do these reliably and has a hard payload limit.
  */
 object WidgetBackgroundImage {
 
@@ -98,14 +200,10 @@ object WidgetBackgroundImage {
             val scaled = if (decoded.width > MAX_STORED_WIDTH) {
                 val ratio = MAX_STORED_WIDTH.toFloat() / decoded.width
                 Bitmap.createScaledBitmap(
-                    decoded,
-                    MAX_STORED_WIDTH,
-                    max(1, (decoded.height * ratio).toInt()),
-                    true
+                    decoded, MAX_STORED_WIDTH,
+                    max(1, (decoded.height * ratio).toInt()), true
                 )
-            } else {
-                decoded
-            }
+            } else decoded
 
             FileOutputStream(WidgetSettings.backgroundFile(context)).use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
@@ -118,11 +216,18 @@ object WidgetBackgroundImage {
         }
     }
 
-    /**
-     * Loads the stored image as a widget-ready bitmap: downscaled,
-     * center-cropped to a widget-friendly aspect, corners rounded,
-     * mask baked in. Null when there is no custom background.
-     */
+    /** Cheap blur: shrink hard, then scale back up with filtering. */
+    private fun blurred(source: Bitmap, amount: Float): Bitmap {
+        if (amount <= 0.01f) return source
+        val factor = 1f + amount * 14f
+        val smallW = max(8, (source.width / factor).toInt())
+        val smallH = max(8, (source.height / factor).toInt())
+        val small = Bitmap.createScaledBitmap(source, smallW, smallH, true)
+        val back = Bitmap.createScaledBitmap(small, source.width, source.height, true)
+        small.recycle()
+        return back
+    }
+
     fun loadForWidget(context: Context, settings: WidgetSettingsData): Bitmap? {
         if (!settings.hasCustomBackground) return null
         val file = WidgetSettings.backgroundFile(context)
@@ -135,38 +240,39 @@ object WidgetBackgroundImage {
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
 
-            // Center-crop to at most 3:2 so tall source photos do not
-            // produce an oversized bitmap; Glance crops further with
-            // ContentScale.Crop depending on the widget's actual size.
             val targetRatio = 1.5f
             val cropped = if (decoded.width.toFloat() / decoded.height < targetRatio) {
                 val cropHeight = (decoded.width / targetRatio).toInt().coerceAtLeast(1)
                 val top = (decoded.height - cropHeight) / 2
                 Bitmap.createBitmap(decoded, 0, top, decoded.width, cropHeight)
-            } else {
-                decoded
-            }
+            } else decoded
+
+            val softened = blurred(cropped, settings.blurAmount)
 
             val result = Bitmap.createBitmap(
-                cropped.width, cropped.height, Bitmap.Config.ARGB_8888
+                softened.width, softened.height, Bitmap.Config.ARGB_8888
             )
             val canvas = Canvas(result)
-            val radius = cropped.width * 0.07f
-            val clip = Path().apply {
-                addRoundRect(
-                    RectF(0f, 0f, cropped.width.toFloat(), cropped.height.toFloat()),
-                    radius, radius, Path.Direction.CW
-                )
+            // Approximate dp radius on a ~360dp-wide widget bitmap.
+            val radius = settings.cornerRadiusDp * (softened.width / 360f)
+            if (radius > 0.5f) {
+                val clip = Path().apply {
+                    addRoundRect(
+                        RectF(0f, 0f, softened.width.toFloat(), softened.height.toFloat()),
+                        radius, radius, Path.Direction.CW
+                    )
+                }
+                canvas.clipPath(clip)
             }
-            canvas.clipPath(clip)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = (settings.widgetOpacity.coerceIn(0.3f, 1f) * 255).toInt()
+            }
             canvas.drawBitmap(
-                cropped,
-                Rect(0, 0, cropped.width, cropped.height),
-                RectF(0f, 0f, cropped.width.toFloat(), cropped.height.toFloat()),
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                softened,
+                Rect(0, 0, softened.width, softened.height),
+                RectF(0f, 0f, softened.width.toFloat(), softened.height.toFloat()),
+                paint
             )
-            // Bake the readability mask: dark mask for light text,
-            // light mask for dark text.
             val maskColor = if (settings.lightText) {
                 android.graphics.Color.argb(
                     (settings.overlayAlpha * 255).toInt(), 20, 10, 30
@@ -178,6 +284,7 @@ object WidgetBackgroundImage {
             }
             canvas.drawColor(maskColor)
 
+            if (softened !== cropped) softened.recycle()
             if (cropped !== decoded) cropped.recycle()
             decoded.recycle()
             result

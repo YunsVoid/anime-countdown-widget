@@ -3,6 +3,7 @@ package com.yunsvoid.schedulewidget
 import com.yunsvoid.schedulewidget.data.EventColor
 import com.yunsvoid.schedulewidget.data.EventType
 import com.yunsvoid.schedulewidget.data.ScheduleEvent
+import com.yunsvoid.schedulewidget.domain.CountdownStyle
 import com.yunsvoid.schedulewidget.domain.countdownLabel
 import com.yunsvoid.schedulewidget.domain.daysBetween
 import com.yunsvoid.schedulewidget.domain.expiredEvents
@@ -24,6 +25,7 @@ class ScheduleLogicTest {
         date: LocalDate,
         type: String = EventType.NORMAL,
         repeatYearly: Boolean = false,
+        pinned: Boolean = false,
         createdAt: Long = 0L
     ) = ScheduleEvent(
         title = title,
@@ -31,6 +33,7 @@ class ScheduleLogicTest {
         type = type,
         color = EventColor.BLUE,
         repeatYearly = repeatYearly,
+        pinned = pinned,
         createdAt = createdAt
     )
 
@@ -130,5 +133,23 @@ class ScheduleLogicTest {
         )
         val items = upcomingCountdowns(listOf(normal, birthday), today)
         assertEquals("朋友生日", items[0].event.title)
+    }
+
+    @Test
+    fun `pinned item shows first even if farther away`() {
+        val today = LocalDate.of(2026, 12, 23)
+        val near = event("交周报", LocalDate.of(2026, 12, 28))
+        val farPinned = event("朋友生日", LocalDate.of(2027, 1, 11), pinned = true)
+        val items = upcomingCountdowns(listOf(near, farPinned), today)
+        assertEquals("朋友生日", items.first().event.title)
+    }
+
+    @Test
+    fun `countdown label styles`() {
+        assertEquals("还有19天", countdownLabel(19, CountdownStyle.REMAIN))
+        assertEquals("19天后", countdownLabel(19, CountdownStyle.AFTER))
+        assertEquals("D-19", countdownLabel(19, CountdownStyle.DDAY))
+        assertEquals("D-Day", countdownLabel(0, CountdownStyle.DDAY))
+        assertEquals("就是今天", countdownLabel(0, CountdownStyle.AFTER))
     }
 }
