@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +32,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +48,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -134,77 +141,71 @@ fun ScheduleApp(
     val countdowns = remember(events, today) { upcomingCountdowns(events, today) }
     val expired = remember(events, today) { expiredEvents(events, today) }
 
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                    label = { Text("倒计时") }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
+                    label = { Text("装扮") }
+                )
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingEvent = null
-                    editorInitialDate = selectedDate
-                    showEditor = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White,
-                shape = CircleShape
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "添加事项")
+            if (tab == 0) {
+                FloatingActionButton(
+                    onClick = {
+                        editingEvent = null
+                        editorInitialDate = selectedDate
+                        showEditor = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "添加事项")
+                }
             }
         }
     ) { padding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(themeGradient(widgetSettings.preset, isSystemInDarkTheme()))
                 .padding(padding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Spacer(Modifier.height(8.dp))
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        Text(
-                            text = "🌸 倒计时 ♪",
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "主动添加的事项，会同步显示在桌面小部件上 ✨",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = "🌸✨♪",
-                        fontSize = 18.sp,
-                        modifier = Modifier.align(Alignment.TopEnd)
-                    )
-                }
-            }
-
-            item {
-                MonthCalendarCard(
-                    month = displayedMonth,
+            if (tab == 0) {
+                HomePage(
                     today = today,
+                    month = displayedMonth,
                     selectedDate = selectedDate,
                     events = events,
+                    countdowns = countdowns,
+                    expired = expired,
+                    settings = widgetSettings,
                     onMonthChange = { displayedMonth = it },
                     onSelectDate = { date ->
                         selectedDate = date
                         displayedMonth = YearMonth.from(date)
+                    },
+                    onEdit = { event ->
+                        editingEvent = event
+                        editorInitialDate = event.date
+                        showEditor = true
                     }
                 )
-                Text(
-                    text = "在日历上选好日期，点右下角「＋」添加；长按桌面可添加「日程小部件」",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                )
-            }
-
-            item {
-                WidgetCustomizeCard(
+            } else {
+                CustomizePage(
                     settings = widgetSettings,
                     backgroundVersion = backgroundVersion,
                     countdowns = countdowns,
@@ -214,75 +215,6 @@ fun ScheduleApp(
                     onUpdate = { transform -> viewModel.updateWidgetSettings(transform) }
                 )
             }
-
-            item {
-                Text(
-                    text = "已添加 ♪",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            if (countdowns.isEmpty() && expired.isEmpty()) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("🎂", fontSize = 36.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "还没有事项",
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "点「＋」添加第一个吧，比如朋友生日",
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            items(countdowns, key = { it.event.id }) { item ->
-                CountdownCard(item = item, today = today, settings = widgetSettings) {
-                    editingEvent = item.event
-                    editorInitialDate = item.event.date
-                    showEditor = true
-                }
-            }
-
-            if (expired.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "已过期",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-                items(expired, key = { "expired-${it.id}" }) { event ->
-                    ExpiredCard(event = event, today = today) {
-                        editingEvent = event
-                        editorInitialDate = event.date
-                        showEditor = true
-                    }
-                }
-            }
-
-            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 
@@ -305,6 +237,123 @@ fun ScheduleApp(
     }
 }
 
+
+/** Home tab: title, month calendar, countdown list. Nothing else. */
+@Composable
+private fun HomePage(
+    today: LocalDate,
+    month: YearMonth,
+    selectedDate: LocalDate,
+    events: List<ScheduleEvent>,
+    countdowns: List<CountdownItem>,
+    expired: List<ScheduleEvent>,
+    settings: WidgetSettingsData,
+    onMonthChange: (YearMonth) -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    onEdit: (ScheduleEvent) -> Unit
+) {
+    var expiredExpanded by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "倒计时 ♪",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        item {
+            MonthCalendarCard(
+                month = month,
+                today = today,
+                selectedDate = selectedDate,
+                events = events,
+                onMonthChange = onMonthChange,
+                onSelectDate = onSelectDate
+            )
+        }
+        if (countdowns.isEmpty() && expired.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            "还没有事项",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "点右下角「＋」添加第一个吧，比如朋友生日",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+        items(countdowns, key = { it.event.id }) { item ->
+            CountdownCard(item = item, today = today, settings = settings) {
+                onEdit(item.event)
+            }
+        }
+        if (expired.isNotEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expiredExpanded = !expiredExpanded }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "已过期 ${expired.size} 条",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            if (expiredExpanded) {
+                                Icons.Filled.KeyboardArrowUp
+                            } else {
+                                Icons.Filled.KeyboardArrowDown
+                            },
+                            contentDescription = if (expiredExpanded) "收起" else "展开",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (expiredExpanded) {
+                items(expired, key = { "expired-${it.id}" }) { event ->
+                    ExpiredCard(event = event, today = today) { onEdit(event) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
 @Composable
 private fun MonthCalendarCard(
     month: YearMonth,
@@ -315,13 +364,14 @@ private fun MonthCalendarCard(
     onSelectDate: (LocalDate) -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+            containerColor = MaterialTheme.colorScheme.surface
         ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -433,11 +483,12 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isBirthday) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
             } else {
                 MaterialTheme.colorScheme.surface
             }
         ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
@@ -470,7 +521,7 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
                 )
                 val subtitle = buildString {
                     append(dateLabel(item.occurrenceDate, today))
-                    if (event.pinned) append(" · 📌置顶")
+                    if (event.pinned) append(" · 置顶")
                     if (event.repeatYearly) append(" · 每年重复")
                     if (event.note.isNotBlank()) append(" · ${event.note}")
                 }
@@ -546,7 +597,7 @@ private fun SectionLabel(text: String) {
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp)
+        modifier = Modifier.padding(top = 2.dp)
     )
 }
 
@@ -615,9 +666,59 @@ private fun SliderRow(
     }
 }
 
-/** "小部件装扮": live preview + every customization control. */
+/** One collapsible settings group on the customize tab. */
 @Composable
-private fun WidgetCustomizeCard(
+private fun SettingGroup(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggle() }
+                    .padding(vertical = 12.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (expanded) Icons.Filled.KeyboardArrowUp
+                    else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (expanded) {
+                Column(
+                    modifier = Modifier.padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+/** Customize tab: fixed preview on top, grouped collapsible settings below. */
+@Composable
+private fun CustomizePage(
     settings: WidgetSettingsData,
     backgroundVersion: Int,
     countdowns: List<CountdownItem>,
@@ -654,34 +755,29 @@ private fun WidgetCustomizeCard(
     }
     val scale = settings.fontScale
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-        ),
-        modifier = Modifier.fillMaxWidth()
+    var bgExpanded by rememberSaveable { mutableStateOf(true) }
+    var textExpanded by rememberSaveable { mutableStateOf(false) }
+    var layoutExpanded by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "小部件装扮 🎨",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "小部件可拉到很小（约2×1只显示最近一条），下面所有设置实时预览、立即同步到桌面。",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "装扮",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(14.dp))
 
             // ---- Live preview simulating the widget ----
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(168.dp)
                     .clip(RoundedCornerShape(settings.cornerRadiusDp.dp))
                     .background(preset.background.copy(alpha = settings.widgetOpacity))
             ) {
@@ -793,7 +889,13 @@ private fun WidgetCustomizeCard(
                 }
             }
 
-            // ---- Background ----
+        Spacer(Modifier.height(16.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SettingGroup("背景", bgExpanded, { bgExpanded = !bgExpanded }) {
             SectionLabel("主题色（无背景图时，软件界面跟随）")
             ChipChoices(
                 options = ThemePresets.ALL.map { it.key to it.label },
@@ -835,7 +937,10 @@ private fun WidgetCustomizeCard(
                 valueText = "${(settings.widgetOpacity * 100).toInt()}%"
             ) { v -> onUpdate { it.copy(widgetOpacity = v) } }
 
-            // ---- Text & layout ----
+                }
+            }
+            item {
+                SettingGroup("文字", textExpanded, { textExpanded = !textExpanded }) {
             SectionLabel("文字颜色")
             ChipChoices(
                 options = listOf(
@@ -860,6 +965,20 @@ private fun WidgetCustomizeCard(
                 range = 0.8f..1.3f,
                 valueText = "${(settings.fontScale * 100).toInt()}%"
             ) { v -> onUpdate { it.copy(fontScale = v) } }
+            SectionLabel("倒计时文案")
+            ChipChoices(
+                options = listOf(
+                    CountdownStyle.REMAIN to "还有19天",
+                    CountdownStyle.AFTER to "19天后",
+                    CountdownStyle.DDAY to "D-19"
+                ),
+                selected = settings.countdownStyle,
+                onSelect = { key -> onUpdate { it.copy(countdownStyle = key) } }
+            )
+                }
+            }
+            item {
+                SettingGroup("版式", layoutExpanded, { layoutExpanded = !layoutExpanded }) {
             SliderRow(
                 label = "圆角大小", value = settings.cornerRadiusDp.toFloat(),
                 range = 0f..32f,
@@ -886,16 +1005,6 @@ private fun WidgetCustomizeCard(
                 onUpdate { it.copy(compactRows = v) }
             }
 
-            SectionLabel("倒计时文案")
-            ChipChoices(
-                options = listOf(
-                    CountdownStyle.REMAIN to "还有19天",
-                    CountdownStyle.AFTER to "19天后",
-                    CountdownStyle.DDAY to "D-19"
-                ),
-                selected = settings.countdownStyle,
-                onSelect = { key -> onUpdate { it.copy(countdownStyle = key) } }
-            )
             SectionLabel("行样式")
             ChipChoices(
                 options = listOf(
@@ -906,11 +1015,16 @@ private fun WidgetCustomizeCard(
                 onSelect = { key -> onUpdate { it.copy(rowStyle = key) } }
             )
 
+                }
+            }
+            item {
             Text(
                 text = "选图走系统相册选择器，不需要相册权限；图片只存在本机，不联网。",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
@@ -1001,8 +1115,8 @@ private fun EventEditorDialog(
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Text(
                     text = if (existing == null) "添加事项" else "编辑事项",
@@ -1116,7 +1230,7 @@ private fun EventEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("📌 置顶显示", color = MaterialTheme.colorScheme.onSurface)
+                        Text("置顶显示", color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "在小部件里优先显示，即使天数更远",
                             fontSize = 12.sp,

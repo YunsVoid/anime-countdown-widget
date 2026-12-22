@@ -90,11 +90,14 @@ fun ScheduleWidgetTheme(
     MaterialTheme(colorScheme = colors, content = content)
 }
 
-/** App background gradient following the chosen theme preset. */
+/** Pale app background following the theme preset (kept quiet on purpose). */
 fun themeGradient(preset: ThemePreset, dark: Boolean): Brush =
     if (dark && !preset.isDark) AnimeGradientDark
-    else Brush.linearGradient(
-        listOf(preset.backgroundAlt, preset.background, preset.backgroundAlt.copy(alpha = 0.6f))
+    else if (preset.isDark) Brush.verticalGradient(
+        listOf(preset.background, preset.backgroundAlt)
+    )
+    else Brush.verticalGradient(
+        listOf(preset.background, Color(0xFFFFFBFD))
     )
 
 /** Maps a stored color key to a Compose color (shared by app UI). */
