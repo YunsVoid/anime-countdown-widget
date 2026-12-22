@@ -91,6 +91,17 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         updateSettings(transform(_widgetSettings.value))
     }
 
+    /**
+     * Slider-drag updates: persist + preview state only, no widget
+     * refresh per pixel. The finished value goes through
+     * [updateWidgetSettings], which refreshes the widget once.
+     */
+    fun updateWidgetSettingsLive(transform: (WidgetSettingsData) -> WidgetSettingsData) {
+        val settings = transform(_widgetSettings.value)
+        WidgetSettings.save(getApplication(), settings)
+        _widgetSettings.value = settings
+    }
+
     private fun updateSettings(settings: WidgetSettingsData) {
         val app = getApplication<Application>()
         WidgetSettings.save(app, settings)

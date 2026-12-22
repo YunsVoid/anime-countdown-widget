@@ -98,7 +98,7 @@ data class WidgetSettingsData(
     val cornerRadiusDp: Int = 24,
     val showHeader: Boolean = true,
     val showPlus: Boolean = true,
-    val showDecor: Boolean = true,
+    val showDecor: Boolean = false,
     val showDate: Boolean = true,
     val countdownStyle: String = CountdownStyle.REMAIN,
     val rowStyle: String = RowStyle.PLAIN,
@@ -107,9 +107,8 @@ data class WidgetSettingsData(
 ) {
     val preset: ThemePreset get() = ThemePresets.byKey(themePreset)
 
-    /** Legacy helper: explicit light-text choice. */
-    val lightText: Boolean get() = textColorMode == TextColorMode.LIGHT ||
-        (textColorMode == TextColorMode.THEME && preset.isDark)
+    /** Dark-glass widget: white text unless dark text was picked. */
+    val lightText: Boolean get() = textColorMode != TextColorMode.DARK
 }
 
 object WidgetSettings {
@@ -135,7 +134,7 @@ object WidgetSettings {
             cornerRadiusDp = p.getInt("corner_radius_dp", 24).coerceIn(0, 32),
             showHeader = p.getBoolean("show_header", true),
             showPlus = p.getBoolean("show_plus", true),
-            showDecor = p.getBoolean("show_decor", true),
+            showDecor = p.getBoolean("show_decor", false),
             showDate = p.getBoolean("show_date", true),
             countdownStyle = p.getString("countdown_style", CountdownStyle.REMAIN) ?: CountdownStyle.REMAIN,
             rowStyle = p.getString("row_style", RowStyle.PLAIN) ?: RowStyle.PLAIN,
@@ -294,10 +293,11 @@ object WidgetBackgroundImage {
             val cropHeight = (downscaled.width / 1.5f).toInt().coerceAtLeast(1)
             val top = (downscaled.height * 0.06f).toInt()
                 .coerceAtMost(max(0, downscaled.height - cropHeight))
-            val cropped = Bitmap.createBitmap(
+            val croppedRaw = Bitmap.createBitmap(
                 downscaled, 0, top, downscaled.width,
                 cropHeight.coerceAtMost(downscaled.height - top)
             )
+            val cropped = blurred(croppedRaw, settings.blurAmount)
             val result = Bitmap.createBitmap(
                 cropped.width, cropped.height, Bitmap.Config.ARGB_8888
             )
@@ -321,9 +321,17 @@ object WidgetBackgroundImage {
                 RectF(0f, 0f, cropped.width.toFloat(), cropped.height.toFloat()),
                 paint
             )
-            // Light pink-white mask for text readability.
-            canvas.drawColor(android.graphics.Color.argb(77, 255, 246, 248))
-            if (cropped !== downscaled) cropped.recycle()
+            // Dark plum mask (overlay slider) so white text reads;
+            // white mask only when dark text was explicitly picked.
+            if (settings.lightText) {
+                val alpha = ((0.25f + settings.overlayAlpha * 0.65f) * 255).toInt()
+                canvas.drawColor(android.graphics.Color.argb(alpha, 42, 22, 34))
+            } else {
+                val alpha = (settings.overlayAlpha * 255).toInt()
+                canvas.drawColor(android.graphics.Color.argb(alpha, 255, 245, 250))
+            }
+            if (cropped !== croppedRaw) cropped.recycle()
+            if (croppedRaw !== downscaled) croppedRaw.recycle()
             if (downscaled !== decoded) downscaled.recycle()
             decoded.recycle()
             result
@@ -387,7 +395,8 @@ object WidgetBackgroundImage {
             )
             val maskColor = if (settings.lightText) {
                 android.graphics.Color.argb(
-                    (settings.overlayAlpha * 255).toInt(), 20, 10, 30
+                    ((0.25f + settings.overlayAlpha * 0.65f) * 255).toInt(),
+                    42, 22, 34
                 )
             } else {
                 android.graphics.Color.argb(

@@ -90,11 +90,11 @@ class ScheduleWidget : GlanceAppWidget() {
 }
 
 private fun glanceEventColor(key: String): Color = when (key) {
-    EventColor.PINK -> Color(0xFFFF7FA5)
-    EventColor.GREEN -> Color(0xFF3ECF8E)
-    EventColor.ORANGE -> Color(0xFFFFA94D)
-    EventColor.PURPLE -> Color(0xFFB388FF)
-    else -> Color(0xFF5EB1F7)
+    EventColor.PINK -> Color(0xFFFF9EBB)
+    EventColor.GREEN -> Color(0xFF5EE8A8)
+    EventColor.ORANGE -> Color(0xFFFFBE7A)
+    EventColor.PURPLE -> Color(0xFFC9A8FF)
+    else -> Color(0xFF7AC2FF)
 }
 
 private class WidgetPalette(
@@ -102,38 +102,32 @@ private class WidgetPalette(
     hasBitmap: Boolean
 ) {
     private val preset = settings.preset
-    private val lightText = when (settings.textColorMode) {
-        TextColorMode.LIGHT -> true
-        TextColorMode.DARK -> false
-        else -> if (hasBitmap) false else preset.isDark
-    }
+    // Dark-glass widget over a darkened background: white text unless
+    // the user explicitly picked dark text.
+    private val lightText = settings.textColorMode != TextColorMode.DARK
     val primary = ColorProvider(
-        when {
-            settings.textColorMode == TextColorMode.THEME && !hasBitmap -> preset.primaryText
-            lightText -> Color.White
-            else -> Color(0xFF4A2B3D)
-        }
+        if (lightText) Color.White else Color(0xFF4A343C)
     )
     val secondary = ColorProvider(
-        when {
-            settings.textColorMode == TextColorMode.THEME && !hasBitmap -> preset.secondaryText
-            lightText -> Color(0xE6FFFFFF)
-            else -> Color(0xFF9A6B84)
-        }
+        if (lightText) Color(0xFFE8CBD6) else Color(0xFF8A6B74)
     )
     val accentColor: Color = when (settings.countdownColor) {
         CountdownColor.PINK -> Color(0xFFF0567E)
         CountdownColor.PURPLE -> Color(0xFF8B5CF6)
         CountdownColor.BLUE -> Color(0xFF2E8FE8)
         CountdownColor.ORANGE -> Color(0xFFF07830)
-        else -> if (lightText && hasBitmap) Color(0xFFFFB9D2) else preset.accent
+        else -> if (lightText) Color(0xFFFF9EBB) else preset.accent
     }
     val accent = ColorProvider(accentColor)
     val birthdayBg: Color =
-        if (lightText) Color(0x66FF7FA5) else Color(0xE6FFDCE9)
+        if (lightText) Color(0x59F28BA8) else Color(0xE6FFDCE9)
     val capsuleBg: Color =
-        if (lightText) Color(0x4D000000) else Color(0xB3FFFFFF)
-    val background: Color = preset.background.copy(alpha = settings.widgetOpacity)
+        if (lightText) Color(0x29FFFFFF) else Color(0xB3FFFFFF)
+    val background: Color = if (lightText) {
+        Color(0xFF2E1B26).copy(alpha = settings.widgetOpacity)
+    } else {
+        preset.background.copy(alpha = settings.widgetOpacity)
+    }
 }
 
 @Composable

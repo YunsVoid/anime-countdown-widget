@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,24 +42,25 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -74,9 +76,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -168,16 +170,17 @@ fun ScheduleApp(
             alignment = androidx.compose.ui.BiasAlignment(0f, -0.3f),
             modifier = Modifier.fillMaxSize()
         )
-        // Pale pink-white wash: keeps the artwork visible while text
-        // on glass cards stays readable.
+        // Deep plum wash darkens the pale artwork so white text and
+        // dark glass cards read clearly; the character stays visible.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.18f),
-                            Color(0xFFFFF5F7).copy(alpha = 0.38f)
+                            Color(0xFF2A1622).copy(alpha = 0.55f),
+                            Color(0xFF2A1622).copy(alpha = 0.44f),
+                            Color(0xFF2A1622).copy(alpha = 0.34f)
                         )
                     )
                 )
@@ -185,21 +188,30 @@ fun ScheduleApp(
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+            // Floating glass capsule nav, not edge-to-edge.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .shadow(10.dp, RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(50))
+                    .background(GlassDark.copy(alpha = 0.42f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                    label = { Text("倒计时") }
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
-                    label = { Text("装扮") }
-                )
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    NavCapsuleItem(
+                        selected = tab == 0, label = "倒计时",
+                        icon = Icons.Filled.DateRange,
+                        modifier = Modifier.weight(1f)
+                    ) { tab = 0 }
+                    NavCapsuleItem(
+                        selected = tab == 1, label = "装扮",
+                        icon = Icons.Filled.Palette,
+                        modifier = Modifier.weight(1f)
+                    ) { tab = 1 }
+                }
             }
         },
         floatingActionButton = {
@@ -210,7 +222,7 @@ fun ScheduleApp(
                         editorInitialDate = selectedDate
                         showEditor = true
                     },
-                    containerColor = MaterialTheme.colorScheme.primary,
+                    containerColor = Color(0xFFE87A9C).copy(alpha = 0.88f),
                     contentColor = Color.White,
                     shape = CircleShape
                 ) {
@@ -252,7 +264,8 @@ fun ScheduleApp(
                     today = today,
                     onPickImage = { uri -> viewModel.setWidgetBackground(uri) },
                     onClearImage = { viewModel.clearWidgetBackground() },
-                    onUpdate = { transform -> viewModel.updateWidgetSettings(transform) }
+                    onUpdate = { transform -> viewModel.updateWidgetSettings(transform) },
+                    onUpdateLive = { transform -> viewModel.updateWidgetSettingsLive(transform) }
                 )
             }
         }
@@ -278,6 +291,150 @@ fun ScheduleApp(
     }
 }
 
+
+/** Single-layer dark glass card: translucent, thin white rim, big radius. */
+@Composable
+private fun GlassCard(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(28.dp),
+    bgAlpha: Float = 0.32f,
+    bgColor: Color = GlassDark,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .shadow(6.dp, shape)
+            .clip(shape)
+            .background(bgColor.copy(alpha = bgAlpha))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+    ) { content() }
+}
+
+@Composable
+private fun NavCapsuleItem(
+    selected: Boolean,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) Color(0xFFF28BA8).copy(alpha = 0.5f)
+                    else Color.Transparent
+                )
+                .then(
+                    if (selected) Modifier.border(
+                        1.dp, Color.White.copy(alpha = 0.45f), CircleShape
+                    ) else Modifier
+                )
+                .clickable { onClick() }
+                .padding(top = 9.dp)
+        ) {
+            Icon(
+                icon, contentDescription = label,
+                tint = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(24.dp)
+            )
+            Text(
+                label, fontSize = 11.sp,
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.65f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun glassChipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = Color.White.copy(alpha = 0.12f),
+    labelColor = Color.White,
+    selectedContainerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+    selectedLabelColor = Color.White
+)
+
+@Composable
+private fun glassChipBorder(selected: Boolean) = FilterChipDefaults.filterChipBorder(
+    enabled = true,
+    selected = selected,
+    borderColor = Color.White.copy(alpha = 0.35f),
+    selectedBorderColor = Color.White.copy(alpha = 0.6f)
+)
+
+@Composable
+private fun glassSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Color.White,
+    checkedTrackColor = Color(0xFFF28BA8).copy(alpha = 0.75f),
+    checkedBorderColor = Color.White.copy(alpha = 0.5f),
+    uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
+    uncheckedTrackColor = Color.White.copy(alpha = 0.22f),
+    uncheckedBorderColor = Color.White.copy(alpha = 0.4f)
+)
+
+@Composable
+private fun glassFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedContainerColor = Color.White.copy(alpha = 0.1f),
+    unfocusedContainerColor = Color.White.copy(alpha = 0.08f),
+    focusedBorderColor = AccentPink,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.4f),
+    focusedLabelColor = AccentPink,
+    unfocusedLabelColor = TextSub,
+    cursorColor = AccentPink,
+    focusedPlaceholderColor = Color.White.copy(alpha = 0.5f),
+    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.5f)
+)
+
+/** Manual add-to-desktop steps, shown when one-tap pin is unavailable. */
+@Composable
+private fun PinHelpDialog(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color(0xFF2E1B26).copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    "添加到桌面",
+                    fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White
+                )
+                Text(
+                    "你的桌面不支持一键添加，手动加一下就好：",
+                    fontSize = 14.sp, color = TextSub
+                )
+                listOf(
+                    "1. 回到桌面，长按空白处",
+                    "2. 点「小部件」或「窗口小工具」",
+                    "3. 找到「日程小部件」",
+                    "4. 长按把它拖到桌面上，大小可以再拉伸"
+                ).forEach { step ->
+                    Text(step, fontSize = 15.sp, color = Color.White)
+                }
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("知道了", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
 
 /** Home tab: title, month calendar, countdown list. Nothing else. */
 @Composable
@@ -306,7 +463,7 @@ private fun HomePage(
             val pinSupported = remember {
                 AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
             }
-            var pinFailed by rememberSaveable { mutableStateOf(false) }
+            var showPinHelp by rememberSaveable { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "倒计时 ♪",
@@ -315,28 +472,43 @@ private fun HomePage(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(
+                Button(
                     onClick = {
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ok = pinSupported && manager.requestPinAppWidget(
-                            ComponentName(context, ScheduleWidgetReceiver::class.java),
-                            null,
-                            null
-                        )
-                        pinFailed = !ok
+                        // Never silent: HyperOS often reports pin as
+                        // unsupported or returns false with no UI.
+                        val ok = try {
+                            pinSupported && AppWidgetManager.getInstance(context)
+                                .requestPinAppWidget(
+                                    ComponentName(
+                                        context, ScheduleWidgetReceiver::class.java
+                                    ),
+                                    null,
+                                    null
+                                )
+                        } catch (e: Exception) {
+                            false
+                        }
+                        if (ok) {
+                            Toast.makeText(
+                                context, "已请求添加，请在系统弹窗里确认",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            showPinHelp = true
+                        }
                     },
-                    shape = RoundedCornerShape(50)
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.5f),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
                 ) {
-                    Text("添加到桌面", fontSize = 13.sp)
+                    Text("添加到桌面", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (!pinSupported || pinFailed) {
-                Text(
-                    text = "长按桌面空白处 → 小部件 → 日程小部件",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+            if (showPinHelp) {
+                PinHelpDialog { showPinHelp = false }
             }
         }
         item {
@@ -351,14 +523,7 @@ private fun HomePage(
         }
         if (countdowns.isEmpty() && expired.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-                    ),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -385,11 +550,9 @@ private fun HomePage(
         }
         if (expired.isNotEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
-                    ),
+                GlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    bgAlpha = 0.26f,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { expiredExpanded = !expiredExpanded }
@@ -435,15 +598,7 @@ private fun MonthCalendarCard(
     onMonthChange: (YearMonth) -> Unit,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-        ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -457,10 +612,10 @@ private fun MonthCalendarCard(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) {
-                    Icon(Icons.Filled.ChevronLeft, contentDescription = "上个月")
+                    Icon(Icons.Filled.ChevronLeft, contentDescription = "上个月", tint = Color.White)
                 }
                 IconButton(onClick = { onMonthChange(month.plusMonths(1)) }) {
-                    Icon(Icons.Filled.ChevronRight, contentDescription = "下个月")
+                    Icon(Icons.Filled.ChevronRight, contentDescription = "下个月", tint = Color.White)
                 }
             }
 
@@ -502,11 +657,11 @@ private fun MonthCalendarCard(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                                            if (isSelected) Color(0xFFF28BA8) else Color.Transparent
                                         )
                                         .then(
                                             if (isToday && !isSelected) {
-                                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                                Modifier.border(1.5.dp, AccentPink, CircleShape)
                                             } else {
                                                 Modifier
                                             }
@@ -524,7 +679,7 @@ private fun MonthCalendarCard(
                                         },
                                         color = when {
                                             isSelected -> Color.White
-                                            isToday -> MaterialTheme.colorScheme.primary
+                                            isToday -> AccentPink
                                             else -> MaterialTheme.colorScheme.onSurface
                                         }
                                     )
@@ -552,17 +707,10 @@ private fun MonthCalendarCard(
 private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: WidgetSettingsData, onClick: () -> Unit) {
     val event = item.event
     val isBirthday = event.isBirthday
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBirthday) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-            }
-        ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        bgAlpha = if (isBirthday) 0.38f else 0.32f,
+        bgColor = if (isBirthday) Color(0xFF6E2A40) else GlassDark,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
@@ -612,7 +760,7 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
                 text = countdownLabel(item.daysUntil, settings.countdownStyle),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isBirthday) MaterialTheme.colorScheme.primary else eventColor(event.color)
+                color = if (isBirthday) AccentPink else eventColor(event.color)
             )
         }
     }
@@ -620,15 +768,11 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
 
 @Composable
 private fun ExpiredCard(event: ScheduleEvent, today: LocalDate, onClick: () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
-        ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        bgAlpha = 0.22f,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(0.55f)
             .clickable { onClick() }
     ) {
         Row(
@@ -691,7 +835,9 @@ private fun ChipChoices(
                     FilterChip(
                         selected = selected == key,
                         onClick = { onSelect(key) },
-                        label = { Text(label) }
+                        label = { Text(label) },
+                        colors = glassChipColors(),
+                        border = glassChipBorder(selected == key)
                     )
                 }
             }
@@ -710,7 +856,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, colors = glassSwitchColors())
     }
 }
 
@@ -719,26 +865,46 @@ private fun SliderRow(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
-    valueText: String,
-    enabled: Boolean = true,
+    format: (Float) -> String,
+    onLive: (Float) -> Unit,
     onFinished: (Float) -> Unit
 ) {
-    var local by remember(value) { mutableStateOf(value) }
+    var local by remember { mutableStateOf(value) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(value) { if (!dragging) local = value }
     Column {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = label,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 modifier = Modifier.weight(1f)
             )
-            Text(text = valueText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = format(local),
+                color = AccentPink,
+                fontWeight = FontWeight.SemiBold
+            )
         }
         Slider(
             value = local,
-            onValueChange = { local = it },
-            onValueChangeFinished = { onFinished(local) },
+            onValueChange = {
+                dragging = true
+                local = it
+                onLive(it)
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onFinished(local)
+            },
             valueRange = range,
-            enabled = enabled
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFFFF9EBB),
+                activeTrackColor = Color(0xFFF28BA8),
+                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
         )
     }
 }
@@ -751,15 +917,7 @@ private fun SettingGroup(
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-        ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -803,7 +961,8 @@ private fun CustomizePage(
     today: LocalDate,
     onPickImage: (android.net.Uri) -> Unit,
     onClearImage: () -> Unit,
-    onUpdate: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit
+    onUpdate: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit,
+    onUpdateLive: ((WidgetSettingsData) -> WidgetSettingsData) -> Unit
 ) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(
@@ -817,19 +976,17 @@ private fun CustomizePage(
         } else null
     }
     val preset = settings.preset
-    val lightText = when (settings.textColorMode) {
-        TextColorMode.LIGHT -> true
-        TextColorMode.DARK -> false
-        else -> if (previewBitmap != null) false else preset.isDark
-    }
-    val previewText = if (lightText) Color.White else preset.primaryText
-    val previewSub = if (lightText) Color.White.copy(alpha = 0.8f) else preset.secondaryText
+    // Dark-glass widget: white text unless the user explicitly picked
+    // dark text. Mirrors the real widget palette.
+    val lightText = settings.textColorMode != TextColorMode.DARK
+    val previewText = if (lightText) Color.White else Color(0xFF4A343C)
+    val previewSub = if (lightText) TextSub else Color(0xFF8A6B74)
     val countdownColor = when (settings.countdownColor) {
         CountdownColor.PINK -> Color(0xFFF0567E)
         CountdownColor.PURPLE -> Color(0xFF8B5CF6)
         CountdownColor.BLUE -> Color(0xFF2E8FE8)
         CountdownColor.ORANGE -> Color(0xFFF07830)
-        else -> preset.accent
+        else -> AccentPink
     }
     val scale = settings.fontScale
 
@@ -855,9 +1012,14 @@ private fun CustomizePage(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(168.dp)
+                    .height(156.dp)
+                    .shadow(8.dp, RoundedCornerShape(settings.cornerRadiusDp.dp))
                     .clip(RoundedCornerShape(settings.cornerRadiusDp.dp))
-                    .background(preset.background.copy(alpha = settings.widgetOpacity))
+                    .background(Color(0xFF2E1B26).copy(alpha = settings.widgetOpacity))
+                    .border(
+                        1.dp, Color.White.copy(alpha = 0.35f),
+                        RoundedCornerShape(settings.cornerRadiusDp.dp)
+                    )
             ) {
                 if (previewBitmap == null) {
                     Image(
@@ -868,11 +1030,19 @@ private fun CustomizePage(
                         modifier = Modifier
                             .fillMaxSize()
                             .alpha(settings.widgetOpacity)
+                            .blur((settings.blurAmount * 18).dp)
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xFFFFF6F8).copy(alpha = 0.3f))
+                            .background(
+                                if (lightText) {
+                                    Color(0xFF2A1622)
+                                        .copy(alpha = 0.25f + settings.overlayAlpha * 0.65f)
+                                } else {
+                                    Color.White.copy(alpha = settings.overlayAlpha)
+                                }
+                            )
                     )
                 }
                 if (previewBitmap != null) {
@@ -889,16 +1059,13 @@ private fun CustomizePage(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                (if (lightText) Color.Black else Color.White)
-                                    .copy(alpha = settings.overlayAlpha)
+                                if (lightText) {
+                                    Color(0xFF2A1622)
+                                        .copy(alpha = 0.25f + settings.overlayAlpha * 0.65f)
+                                } else {
+                                    Color.White.copy(alpha = settings.overlayAlpha)
+                                }
                             )
-                    )
-                }
-                if (settings.showDecor) {
-                    Text(
-                        text = "🌸✨♪",
-                        fontSize = 16.sp,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
                     )
                 }
                 Column(
@@ -952,14 +1119,14 @@ private fun CustomizePage(
                             label = countdownLabel(19, settings.countdownStyle),
                             settings = settings, textColor = previewText,
                             subColor = previewSub, labelColor = countdownColor,
-                            capsuleBg = Color(0xE6FFDCE9)
+                            capsuleBg = Color(0x59F28BA8)
                         )
                         PreviewRow(
                             title = "📝 交周报", date = "12月28日",
                             label = countdownLabel(5, settings.countdownStyle),
                             settings = settings, textColor = previewText,
                             subColor = previewSub, labelColor = countdownColor,
-                            capsuleBg = if (lightText) Color(0x4D000000) else Color(0xB3FFFFFF)
+                            capsuleBg = if (lightText) Color(0x29FFFFFF) else Color(0xB3FFFFFF)
                         )
                     } else {
                         previewItems.forEach { item ->
@@ -971,9 +1138,9 @@ private fun CustomizePage(
                                 settings = settings, textColor = previewText,
                                 subColor = previewSub, labelColor = countdownColor,
                                 capsuleBg = if (item.event.isBirthday) {
-                                    Color(0xE6FFDCE9)
+                                    Color(0x59F28BA8)
                                 } else if (lightText) {
-                                    Color(0x4D000000)
+                                    Color(0x29FFFFFF)
                                 } else {
                                     Color(0xB3FFFFFF)
                                 }
@@ -1005,30 +1172,48 @@ private fun CustomizePage(
                             )
                         )
                     },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.5f),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                     modifier = Modifier.weight(1f)
-                ) { Text("选择背景图") }
+                ) { Text("选择背景图", fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(
                     onClick = onClearImage,
                     enabled = settings.hasCustomBackground,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = Color.White.copy(alpha = 0.4f)
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        Color.White.copy(
+                            alpha = if (settings.hasCustomBackground) 0.45f else 0.2f
+                        )
+                    ),
                     modifier = Modifier.weight(1f)
                 ) { Text("恢复默认背景") }
             }
             SliderRow(
                 label = "遮罩浓度", value = settings.overlayAlpha,
                 range = 0f..0.8f,
-                valueText = "${(settings.overlayAlpha * 100).toInt()}%",
-                enabled = settings.hasCustomBackground
+                format = { v -> "${(v * 100).toInt()}%" },
+                onLive = { v -> onUpdateLive { it.copy(overlayAlpha = v) } }
             ) { v -> onUpdate { it.copy(overlayAlpha = v) } }
             SliderRow(
                 label = "背景图模糊", value = settings.blurAmount,
                 range = 0f..1f,
-                valueText = "${(settings.blurAmount * 100).toInt()}%",
-                enabled = settings.hasCustomBackground
+                format = { v -> "${(v * 100).toInt()}%" },
+                onLive = { v -> onUpdateLive { it.copy(blurAmount = v) } }
             ) { v -> onUpdate { it.copy(blurAmount = v) } }
             SliderRow(
                 label = "小部件透明度", value = settings.widgetOpacity,
                 range = 0.3f..1f,
-                valueText = "${(settings.widgetOpacity * 100).toInt()}%"
+                format = { v -> "${(v * 100).toInt()}%" },
+                onLive = { v -> onUpdateLive { it.copy(widgetOpacity = v) } }
             ) { v -> onUpdate { it.copy(widgetOpacity = v) } }
 
                 }
@@ -1057,7 +1242,8 @@ private fun CustomizePage(
             SliderRow(
                 label = "字号大小", value = settings.fontScale,
                 range = 0.8f..1.3f,
-                valueText = "${(settings.fontScale * 100).toInt()}%"
+                format = { v -> "${(v * 100).toInt()}%" },
+                onLive = { v -> onUpdateLive { it.copy(fontScale = v) } }
             ) { v -> onUpdate { it.copy(fontScale = v) } }
             SectionLabel("倒计时文案")
             ChipChoices(
@@ -1076,7 +1262,8 @@ private fun CustomizePage(
             SliderRow(
                 label = "圆角大小", value = settings.cornerRadiusDp.toFloat(),
                 range = 0f..32f,
-                valueText = "${settings.cornerRadiusDp}dp"
+                format = { v -> "${v.toInt()}dp" },
+                onLive = { v -> onUpdateLive { it.copy(cornerRadiusDp = v.toInt()) } }
             ) { v -> onUpdate { it.copy(cornerRadiusDp = v.toInt()) } }
 
             SectionLabel("显示开关")
@@ -1134,7 +1321,7 @@ private fun PreviewRow(
     labelColor: Color,
     capsuleBg: Color
 ) {
-    val capsule = settings.rowStyle == RowStyle.CAPSULE || capsuleBg == Color(0xE6FFDCE9)
+    val capsule = settings.rowStyle == RowStyle.CAPSULE || capsuleBg == Color(0x59F28BA8)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1142,7 +1329,7 @@ private fun PreviewRow(
             .then(
                 if (capsule) {
                     Modifier.clip(RoundedCornerShape(14.dp)).background(capsuleBg)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 } else {
                     Modifier
                 }
@@ -1203,8 +1390,8 @@ private fun EventEditorDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+            color = Color(0xFF2E1B26).copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
             shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1227,6 +1414,7 @@ private fun EventEditorDialog(
                     label = { Text("标题") },
                     placeholder = { Text("比如：朋友生日") },
                     singleLine = true,
+                    colors = glassFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1251,7 +1439,9 @@ private fun EventEditorDialog(
                     FilterChip(
                         selected = type == EventType.NORMAL,
                         onClick = { type = EventType.NORMAL },
-                        label = { Text("普通") }
+                        label = { Text("普通") },
+                        colors = glassChipColors(),
+                        border = glassChipBorder(type == EventType.NORMAL)
                     )
                     FilterChip(
                         selected = type == EventType.BIRTHDAY,
@@ -1261,7 +1451,9 @@ private fun EventEditorDialog(
                             repeatYearly = true
                             color = EventColor.PINK
                         },
-                        label = { Text("🎂 生日") }
+                        label = { Text("🎂 生日") },
+                        colors = glassChipColors(),
+                        border = glassChipBorder(type == EventType.BIRTHDAY)
                     )
                 }
 
@@ -1277,7 +1469,7 @@ private fun EventEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = repeatYearly, onCheckedChange = { repeatYearly = it })
+                    Switch(checked = repeatYearly, onCheckedChange = { repeatYearly = it }, colors = glassSwitchColors())
                 }
 
                 Row(
@@ -1314,7 +1506,9 @@ private fun EventEditorDialog(
                                 FilterChip(
                                     selected = icon == emoji,
                                     onClick = { icon = emoji },
-                                    label = { Text(if (emoji.isEmpty()) "无" else emoji) }
+                                    label = { Text(if (emoji.isEmpty()) "无" else emoji) },
+                                    colors = glassChipColors(),
+                                    border = glassChipBorder(icon == emoji)
                                 )
                             }
                         }
@@ -1333,13 +1527,14 @@ private fun EventEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = pinned, onCheckedChange = { pinned = it })
+                    Switch(checked = pinned, onCheckedChange = { pinned = it }, colors = glassSwitchColors())
                 }
 
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("备注（可选）") },
+                    colors = glassFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1361,9 +1556,17 @@ private fun EventEditorDialog(
                         )
                     },
                     enabled = title.isNotBlank(),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF28BA8).copy(alpha = 0.55f),
+                        contentColor = Color.White,
+                        disabledContainerColor = Color.White.copy(alpha = 0.15f),
+                        disabledContentColor = Color.White.copy(alpha = 0.45f)
+                    ),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("保存")
+                    Text("保存", fontWeight = FontWeight.SemiBold)
                 }
 
                 Row(
