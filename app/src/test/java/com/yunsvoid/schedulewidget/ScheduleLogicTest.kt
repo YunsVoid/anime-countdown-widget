@@ -1,0 +1,134 @@
+package com.yunsvoid.schedulewidget
+
+import com.yunsvoid.schedulewidget.data.EventColor
+import com.yunsvoid.schedulewidget.data.EventType
+import com.yunsvoid.schedulewidget.data.ScheduleEvent
+import com.yunsvoid.schedulewidget.domain.countdownLabel
+import com.yunsvoid.schedulewidget.domain.daysBetween
+import com.yunsvoid.schedulewidget.domain.expiredEvents
+import com.yunsvoid.schedulewidget.domain.nextOccurrence
+import com.yunsvoid.schedulewidget.domain.occursOn
+import com.yunsvoid.schedulewidget.domain.todayTitle
+import com.yunsvoid.schedulewidget.domain.upcomingCountdowns
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class ScheduleLogicTest {
+
+    private fun event(
+        title: String,
+        date: LocalDate,
+        type: String = EventType.NORMAL,
+        repeatYearly: Boolean = false,
+        createdAt: Long = 0L
+    ) = ScheduleEvent(
+        title = title,
+        dateEpochDay = date.toEpochDay(),
+        type = type,
+        color = EventColor.BLUE,
+        repeatYearly = repeatYearly,
+        createdAt = createdAt
+    )
+
+    @Test
+    fun `countdown from Dec 23 to next Jan 11 is 19 days`() {
+        val today = LocalDate.of(2026, 12, 23)
+        val birthday = event(
+            "朋友生日", LocalDate.of(2027, 1, 11),
+            type = EventType.BIRTHDAY, repeatYearly = true
+        )
+        assertEquals(19L, daysBetween(today, LocalDate.of(2027, 1, 11)))
+        val items = upcomingCountdowns(listOf(birthday), today)
+        assertEquals(1, items.size)
+        assertEquals(19L, items[0].daysUntil)
+        assertEquals("还有19天", countdownLabel(items[0].daysUntil))
+    }
+
+    @Test
+    fun `yearly birthday rolls to next year after it passes`() {
+        val birthday = event(
+            "朋友生日", LocalDate.of(2026, 1, 11),
+            type = EventType.BIRTHDAY, repeatYearly = true
+        )
+        assertEquals(
+            LocalDate.of(2027, 1, 11),
+            nextOccurrence(birthday, LocalDate.of(2026, 12, 23))
+        )
+        // On the day itself it is today, not next year.
+        assertEquals(
+            LocalDate.of(2027, 1, 11),
+            nextOccurrence(birthday, LocalDate.of(2027, 1, 11))
+        )
+    }
+
+    @Test
+    fun `feb 29 yearly event falls on feb 28 in non-leap years`() {
+        val leap = event(
+            "闰日纪念", LocalDate.of(2024, 2, 29), repeatYearly = true
+        )
+        assertEquals(
+            LocalDate.of(2025, 2, 28),
+            nextOccurrence(leap, LocalDate.of(2025, 1, 1))
+        )
+        assertEquals(
+            LocalDate.of(2028, 2, 29),
+            nextOccurrence(leap, LocalDate.of(2027, 3, 1))
+        )
+        assertTrue(occursOn(leap, LocalDate.of(2025, 2, 28)))
+        assertFalse(occursOn(leap, LocalDate.of(2025, 3, 1)))
+    }
+
+    @Test
+    fun `expired one-off items are filtered out of countdowns`() {
+        val today = LocalDate.of(2026, 12, 23)
+        val past = event("已过期的事", LocalDate.of(2026, 12, 20))
+        val future = event("未来的事", LocalDate.of(2026, 12, 25))
+        assertNull(nextOccurrence(past, today))
+        val items = upcomingCountdowns(listOf(past, future), today)
+        assertEquals(listOf("未来的事"), items.map { it.event.title })
+        assertEquals(listOf("已过期的事"), expiredEvents(listOf(past, future), today).map { it.title })
+    }
+
+    @Test
+    fun `countdowns sort nearest first with no time window limit`() {
+        val today = LocalDate.of(2026, 12, 23)
+        val far = event("半年后的事", LocalDate.of(2027, 6, 1))
+        val near = event("明天的事", LocalDate.of(2026, 12, 24))
+        val mid = event("朋友生日", LocalDate.of(2027, 1, 11), type = EventType.BIRTHDAY, repeatYearly = true)
+        val items = upcomingCountdowns(listOf(far, near, mid), today)
+        assertEquals(
+            listOf("明天的事", "朋友生日", "半年后的事"),
+            items.map { it.event.title }
+        )
+    }
+
+    @Test
+    fun `today items read as today`() {
+        val today = LocalDate.of(2027, 1, 11)
+        val birthday = event(
+            "朋友生日", LocalDate.of(2026, 1, 11),
+            type = EventType.BIRTHDAY, repeatYearly = true
+        )
+        val items = upcomingCountdowns(listOf(birthday), today)
+        assertEquals(0L, items[0].daysUntil)
+        assertTrue(items[0].isToday)
+        assertEquals("就是今天", countdownLabel(0L))
+        assertEquals("今天是朋友生日", todayTitle(birthday))
+    }
+
+    @Test
+    fun `same day tie puts birthday first`() {
+        val today = LocalDate.of(2026, 12, 23)
+        val normal = event("普通事项", LocalDate.of(2026, 12, 25), createdAt = 1L)
+        val birthday = event(
+            "朋友生日", LocalDate.of(2026, 12, 25),
+            type = EventType.BIRTHDAY, repeatYearly = true, createdAt = 2L
+        )
+        val items = upcomingCountdowns(listOf(normal, birthday), today)
+        assertEquals("朋友生日", items[0].event.title)
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">日程小部件</string>
+    <string name="widget_name">倒计时小部件</string>
+    <string name="widget_description">显示你主动添加的事项倒计时，比如朋友生日还有几天</string>
+</resources>
