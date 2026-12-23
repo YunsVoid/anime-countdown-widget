@@ -7,6 +7,8 @@ import com.yunsvoid.schedulewidget.domain.CountdownStyle
 import com.yunsvoid.schedulewidget.domain.countdownLabel
 import com.yunsvoid.schedulewidget.domain.daysBetween
 import com.yunsvoid.schedulewidget.domain.expiredEvents
+import com.yunsvoid.schedulewidget.domain.isSaneEpochDay
+import com.yunsvoid.schedulewidget.domain.maxWidgetRows
 import com.yunsvoid.schedulewidget.domain.nextOccurrence
 import com.yunsvoid.schedulewidget.domain.occursOn
 import com.yunsvoid.schedulewidget.domain.todayTitle
@@ -151,5 +153,33 @@ class ScheduleLogicTest {
         assertEquals("D-19", countdownLabel(19, CountdownStyle.DDAY))
         assertEquals("D-Day", countdownLabel(0, CountdownStyle.DDAY))
         assertEquals("就是今天", countdownLabel(0, CountdownStyle.AFTER))
+    }
+
+    @Test
+    fun `import epoch day guard rejects wild values`() {
+        assertTrue(isSaneEpochDay(LocalDate.of(2027, 1, 11).toEpochDay()))
+        assertFalse(isSaneEpochDay(Long.MAX_VALUE))
+        assertFalse(isSaneEpochDay(Long.MIN_VALUE))
+        assertFalse(isSaneEpochDay(999999999999L))
+        assertFalse(isSaneEpochDay(0L)) // 1970: not a real backup date here
+    }
+
+    @Test
+    fun `widget rows fit without clipping`() {
+        // One-cell strip: exactly one row.
+        assertEquals(1, maxWidgetRows(60f, true, false, true, true, false, 1f))
+        // Default-ish 4x2 with header + birthday capsule + date line:
+        // header eats most of it, one full row beats a clipped second.
+        assertEquals(1, maxWidgetRows(160f, true, false, true, true, false, 1f))
+        // Taller widget fits two, then more as it grows.
+        assertEquals(2, maxWidgetRows(210f, true, false, true, true, false, 1f))
+        assertTrue(maxWidgetRows(420f, true, false, true, true, false, 1f) >= 5)
+        // No header / plain rows / no date line fits more.
+        assertTrue(
+            maxWidgetRows(210f, false, false, false, false, true, 1f) >
+                maxWidgetRows(210f, true, false, true, true, false, 1f)
+        )
+        // Bigger font fits fewer rows, never zero.
+        assertTrue(maxWidgetRows(210f, true, false, true, true, false, 1.3f) >= 1)
     }
 }

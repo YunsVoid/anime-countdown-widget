@@ -72,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -150,7 +151,20 @@ fun ScheduleApp(
             viewModel.consumeMessage()
         }
     }
-    val today = remember { LocalDate.now() }
+    // "Today" must not freeze at first composition: if the app sits
+    // in the background across midnight, refresh on resume so the
+    // countdowns and calendar roll over with the date.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                today = LocalDate.now()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var selectedDate by remember { mutableStateOf(today) }
     var displayedMonth by remember { mutableStateOf(YearMonth.from(today)) }
@@ -160,7 +174,7 @@ fun ScheduleApp(
     var editorInitialDate by remember { mutableStateOf(today) }
 
     // Widget "+" tap: open the add editor straight away.
-    var handledSignal by rememberSaveable { mutableIntStateOf(0) }
+    var handledSignal by remember { mutableIntStateOf(0) }
     LaunchedEffect(openAddSignal) {
         if (openAddSignal > handledSignal) {
             handledSignal = openAddSignal
@@ -171,7 +185,7 @@ fun ScheduleApp(
     }
 
     // Widget row tap: open that item's editor once it is loaded.
-    var handledEditSignal by rememberSaveable { mutableIntStateOf(0) }
+    var handledEditSignal by remember { mutableIntStateOf(0) }
     LaunchedEffect(editSignal, events) {
         if (editSignal > handledEditSignal && editEventId > 0) {
             val target = events.firstOrNull { it.id == editEventId }
@@ -362,10 +376,13 @@ fun ScheduleApp(
                     "撤销",
                     color = LocalAccent.current,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable {
-                        viewModel.restore(lastDeleted!!)
-                        lastDeleted = null
-                    }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            viewModel.restore(lastDeleted!!)
+                            lastDeleted = null
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
         }
@@ -771,7 +788,7 @@ private fun MonthJumpDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    IconButton(onClick = { year-- }) {
+                    IconButton(onClick = { if (year > 1900) year-- }) {
                         Icon(
                             Icons.Filled.ChevronLeft,
                             contentDescription = "上一年", tint = Color.White
@@ -783,7 +800,7 @@ private fun MonthJumpDialog(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { year++ }) {
+                    IconButton(onClick = { if (year < 2200) year++ }) {
                         Icon(
                             Icons.Filled.ChevronRight,
                             contentDescription = "下一年", tint = Color.White
@@ -964,7 +981,8 @@ private fun CountdownCard(item: CountdownItem, today: LocalDate, settings: Widge
     GlassCard(
         shape = RoundedCornerShape(24.dp),
         bgAlpha = if (isBirthday) 0.38f else 0.32f,
-        bgColor = if (isBirthday) Color(0xFF6E2A40) else GlassDark,
+        // Birthday tint follows the chosen theme color.
+        bgColor = if (isBirthday) LocalAccentDeep.current else GlassDark,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
@@ -1335,7 +1353,7 @@ private fun CustomizePage(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(156.dp)
+                    .height(172.dp)
                     .shadow(8.dp, RoundedCornerShape(settings.cornerRadiusDp.dp))
                     .clip(RoundedCornerShape(settings.cornerRadiusDp.dp))
                     .background(Color(0xFF2E1B26).copy(alpha = settings.widgetOpacity))
@@ -1459,7 +1477,13 @@ private fun CustomizePage(
                                 date = dateLabel(item.occurrenceDate, today),
                                 label = countdownLabel(item.daysUntil, settings.countdownStyle),
                                 settings = settings, textColor = previewText,
-                                subColor = previewSub, labelColor = countdownColor,
+                                subColor = previewSub,
+                                // Mirror the widget: THEME color on a
+                                // normal item means its event color.
+                                labelColor = if (
+                                    settings.countdownColor == CountdownColor.THEME &&
+                                    !item.event.isBirthday
+                                ) eventColor(item.event.color) else countdownColor,
                                 capsuleBg = if (item.event.isBirthday) {
                                     LocalAccent.current.copy(alpha = 0.35f)
                                 } else if (lightText) {
@@ -1782,7 +1806,7 @@ private fun CropOverlay(
                     modifier = Modifier
                         .size(frameWDp, frameHDp)
                         .clip(RoundedCornerShape(20.dp))
-                        .pointerInput(bitmap, aspectLabel) {
+                        .pointerInput(bitmap, aspectLabel, frameW, frameH) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 scale = CropMath.clampScale(scale * zoom)
                                 val (cx, cy) = CropMath.clampOffset(
@@ -1991,7 +2015,7 @@ private fun EventEditorDialog(
                 }
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { title = it.take(60) },
                     label = { Text("标题") },
                     placeholder = { Text("比如：朋友生日") },
                     singleLine = true,
@@ -2113,7 +2137,7 @@ private fun EventEditorDialog(
 
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = { note = it.take(300) },
                     label = { Text("备注（可选）") },
                     colors = glassFieldColors(),
                     modifier = Modifier.fillMaxWidth()

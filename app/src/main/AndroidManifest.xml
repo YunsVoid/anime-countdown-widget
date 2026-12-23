@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- No INTERNET permission on purpose: all data stays on the device. -->
+    <!-- Re-arm the midnight widget refresh after reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
@@ -32,6 +34,21 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/schedule_widget_info" />
+        </receiver>
+
+        <!-- Midnight rollover: refresh the countdown and re-arm the
+             next alarm. Also catches clock / timezone changes so the
+             widget never sits on yesterday's numbers. -->
+        <receiver
+            android:name=".widget.MidnightRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.yunsvoid.schedulewidget.MIDNIGHT_REFRESH" />
+            </intent-filter>
         </receiver>
 
     </application>

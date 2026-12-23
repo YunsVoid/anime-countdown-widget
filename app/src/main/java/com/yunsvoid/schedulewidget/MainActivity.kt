@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yunsvoid.schedulewidget.ui.ScheduleViewModel
 import com.yunsvoid.schedulewidget.ui.ScheduleApp
 import com.yunsvoid.schedulewidget.ui.ScheduleWidgetTheme
+import com.yunsvoid.schedulewidget.widget.WidgetRefreshScheduler
 
 class MainActivity : ComponentActivity() {
 
@@ -30,6 +31,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Re-arm the midnight refresh whenever the app is opened,
+        // in case the alarm was dropped (force-stop, OEM cleaner).
+        WidgetRefreshScheduler.scheduleNextMidnight(this)
         handleIntent(intent)
         setContent {
             val viewModel: ScheduleViewModel = viewModel()
@@ -49,11 +53,19 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_ADD, false) == true) {
             openAddSignal++
+            // Consume the extra: after rotation the same intent is
+            // redelivered and must not reopen the editor, while a
+            // fresh widget tap always carries a fresh extra. (The
+            // handled-signal counters in the UI are plain remember,
+            // not saveable, for the same reason: after process death
+            // the counter restarts at 1 and must still trigger.)
+            intent?.removeExtra(EXTRA_OPEN_ADD)
         }
         val id = intent?.getLongExtra(EXTRA_EDIT_EVENT_ID, -1L) ?: -1L
         if (id > 0) {
             editEventId = id
             editSignal++
+            intent?.removeExtra(EXTRA_EDIT_EVENT_ID)
         }
     }
 

@@ -12,7 +12,10 @@ import com.yunsvoid.schedulewidget.data.ScheduleDatabase
 import com.yunsvoid.schedulewidget.data.ScheduleEvent
 import com.yunsvoid.schedulewidget.data.WidgetBackgroundImage
 import com.yunsvoid.schedulewidget.data.WidgetSettings
+import com.yunsvoid.schedulewidget.data.EventColor
+import com.yunsvoid.schedulewidget.data.EventType
 import com.yunsvoid.schedulewidget.data.WidgetSettingsData
+import com.yunsvoid.schedulewidget.domain.isSaneEpochDay
 import com.yunsvoid.schedulewidget.widget.ScheduleWidget
 import com.yunsvoid.schedulewidget.widget.ScheduleWidgetReceiver
 import kotlinx.coroutines.Dispatchers
@@ -104,51 +107,96 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Import items from a previously exported JSON file (append). */
+    /**
+     * Import items from a previously exported JSON file (append).
+     * Hardened against bad files: size cap (no OOM on a huge file),
+     * sane date range (a wild epoch-day would crash every launch),
+     * whitelisted type/color, capped text lengths, and exact
+     * duplicates skipped so importing the same backup twice does
+     * not double everything.
+     */
     fun importEvents(uri: Uri) {
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val count = withContext(Dispatchers.IO) {
+            // (added, skipped); added = -1 means unreadable file.
+            val (count, skipped) = withContext(Dispatchers.IO) {
                 try {
-                    val text = app.contentResolver.openInputStream(uri)
-                        ?.use { it.readBytes().toString(Charsets.UTF_8) }
-                        ?: return@withContext -1
-                    val array = org.json.JSONObject(text).optJSONArray("events")
-                        ?: return@withContext -1
+                    val bytes = app.contentResolver.openInputStream(uri)
+                        ?.use { input ->
+                            val buffer = java.io.ByteArrayOutputStream()
+                            val chunk = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val read = input.read(chunk)
+                                if (read < 0) break
+                                total += read
+                                if (total > MAX_IMPORT_BYTES) {
+                                    return@withContext -1 to 0
+                                }
+                                buffer.write(chunk, 0, read)
+                            }
+                            buffer.toByteArray()
+                        } ?: return@withContext -1 to 0
+                    val array = org.json.JSONObject(
+                        bytes.toString(Charsets.UTF_8)
+                    ).optJSONArray("events") ?: return@withContext -1 to 0
+                    val seen = dao.getAll().map {
+                        listOf(it.title, it.dateEpochDay.toString(), it.type)
+                    }.toMutableSet()
                     var added = 0
+                    var skippedCount = 0
                     for (i in 0 until array.length()) {
-                        val o = array.optJSONObject(i) ?: continue
-                        val title = o.optString("title").trim()
-                        if (title.isEmpty() || !o.has("dateEpochDay")) continue
+                        val o = array.optJSONObject(i)
+                        if (o == null) { skippedCount++; continue }
+                        val title = o.optString("title").trim().take(60)
+                        val epochDay = o.optLong("dateEpochDay", Long.MIN_VALUE)
+                        if (title.isEmpty() || !isSaneEpochDay(epochDay)) {
+                            skippedCount++; continue
+                        }
+                        val type = o.optString("type", EventType.NORMAL)
+                            .takeIf { it == EventType.BIRTHDAY }
+                            ?: EventType.NORMAL
+                        val key = listOf(title, epochDay.toString(), type)
+                        if (!seen.add(key)) { skippedCount++; continue }
                         dao.upsert(
                             ScheduleEvent(
                                 title = title,
-                                note = o.optString("note"),
-                                dateEpochDay = o.optLong("dateEpochDay"),
-                                type = o.optString("type", "NORMAL"),
-                                color = o.optString("color", "BLUE"),
+                                note = o.optString("note").take(300),
+                                dateEpochDay = epochDay,
+                                type = type,
+                                color = o.optString("color", EventColor.BLUE)
+                                    .takeIf { it in EventColor.ALL }
+                                    ?: EventColor.BLUE,
                                 repeatYearly = o.optBoolean("repeatYearly"),
-                                icon = o.optString("icon"),
+                                icon = o.optString("icon").take(8),
                                 pinned = o.optBoolean("pinned"),
                                 createdAt = o.optLong(
                                     "createdAt", System.currentTimeMillis()
-                                )
+                                ).coerceAtLeast(0L)
                             )
                         )
                         added++
                     }
-                    added
+                    added to skippedCount
                 } catch (e: Exception) {
-                    -1
+                    -1 to 0
                 }
             }
             if (count >= 0) {
                 refreshWidget()
-                _message.value = "已导入 $count 条事项"
+                _message.value = if (skipped > 0) {
+                    "已导入 $count 条，跳过 $skipped 条重复或无效"
+                } else {
+                    "已导入 $count 条事项"
+                }
             } else {
                 _message.value = "这个文件读不了，选导出的 JSON 试试"
             }
         }
+    }
+
+    private companion object {
+        const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
     }
 
     /** Image waiting on the crop screen; null when not cropping. */

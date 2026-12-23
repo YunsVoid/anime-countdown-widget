@@ -115,3 +115,49 @@ fun dateLabel(date: LocalDate, today: LocalDate): String =
 private val WEEKDAYS = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 
 fun weekdayLabel(date: LocalDate): String = WEEKDAYS[date.dayOfWeek.value - 1]
+
+/**
+ * Import guard: an epoch-day outside this range (e.g. from a corrupt
+ * or hand-edited backup file) would make [ScheduleEvent.date] throw
+ * on every launch, bricking the app until data is cleared.
+ */
+fun isSaneEpochDay(epochDay: Long): Boolean =
+    epochDay in LocalDate.of(1900, 1, 1).toEpochDay()..
+        LocalDate.of(2200, 12, 31).toEpochDay()
+
+/**
+ * How many countdown rows fit in a widget of [heightDp] without the
+ * last row being clipped. Accounts for the header block, font scale,
+ * capsule padding and the date sub-line, and stays conservative:
+ * showing one row fewer beats a half-cut row.
+ */
+fun maxWidgetRows(
+    heightDp: Float,
+    showHeader: Boolean,
+    showDecor: Boolean,
+    showDate: Boolean,
+    capsuleRows: Boolean,
+    compactRows: Boolean,
+    fontScale: Float
+): Int {
+    if (heightDp < 95f) return 1 // one-cell strip
+    var available = heightDp - 28f // vertical padding (bottom may give 4)
+    if (showHeader) {
+        available -= 36f * fontScale // date title line
+        if (showDecor) available -= 18f * fontScale
+        available -= if (compactRows) 6f else 10f
+    }
+    val textHeight = (if (showDate) 36f else 22f) * fontScale
+    val rowHeight = textHeight +
+        (if (capsuleRows) (if (compactRows) 12f else 20f) else 0f)
+    val gap = if (compactRows) 4f else 8f
+    var rows = 0
+    var used = 0f
+    while (rows < 8) {
+        val need = rowHeight + if (rows == 0) 0f else gap
+        if (used + need > available) break
+        used += need
+        rows++
+    }
+    return maxOf(1, rows)
+}

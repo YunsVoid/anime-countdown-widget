@@ -1,5 +1,8 @@
 package com.yunsvoid.schedulewidget.widget
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -17,6 +20,7 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.updateAll
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -50,12 +54,73 @@ import com.yunsvoid.schedulewidget.data.WidgetSettingsData
 import com.yunsvoid.schedulewidget.domain.CountdownItem
 import com.yunsvoid.schedulewidget.domain.countdownLabel
 import com.yunsvoid.schedulewidget.domain.dateLabel
+import com.yunsvoid.schedulewidget.domain.maxWidgetRows
 import com.yunsvoid.schedulewidget.domain.upcomingCountdowns
 import com.yunsvoid.schedulewidget.domain.weekdayLabel
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ScheduleWidget()
+}
+
+/**
+ * Keeps the countdown honest across midnight.
+ *
+ * updatePeriodMillis (30 min) is only a backstop: the system may
+ * defer it (HyperOS especially), and its phase is anchored to when
+ * the widget was placed, so the widget could show yesterday's
+ * numbers well into the new day. An inexact allow-while-idle alarm
+ * just after local midnight refreshes it promptly and re-arms
+ * itself; no exact-alarm permission needed.
+ */
+object WidgetRefreshScheduler {
+    const val ACTION_MIDNIGHT_REFRESH =
+        "com.yunsvoid.schedulewidget.MIDNIGHT_REFRESH"
+
+    fun scheduleNextMidnight(context: Context) {
+        try {
+            val zone = ZoneId.systemDefault()
+            val nextMidnight = LocalDate.now(zone).plusDays(1)
+                .atTime(0, 0, 30)
+            val triggerAt = nextMidnight.atZone(zone).toInstant()
+                .toEpochMilli()
+            val intent = Intent(context, MidnightRefreshReceiver::class.java)
+                .setAction(ACTION_MIDNIGHT_REFRESH)
+            val pending = PendingIntent.getBroadcast(
+                context, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            alarms?.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, triggerAt, pending
+            )
+        } catch (e: Exception) {
+            // Periodic update still covers us; never crash for this.
+        }
+    }
+}
+
+/** Fired by the midnight alarm, boot, and clock/timezone changes. */
+class MidnightRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        WidgetRefreshScheduler.scheduleNextMidnight(context)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                ScheduleWidget().updateAll(context)
+            } catch (e: Exception) {
+                // No widget placed, or launcher hiccup: the periodic
+                // update and next alarm still apply.
+            } finally {
+                pending.finish()
+            }
+        }
+    }
 }
 
 /**
@@ -68,6 +133,7 @@ class ScheduleWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        WidgetRefreshScheduler.scheduleNextMidnight(context)
         val today = LocalDate.now()
         val items = try {
             val events = ScheduleDatabase.getInstance(context).scheduleDao().getAll()
@@ -158,14 +224,20 @@ private fun WidgetContent(
     }
 
     val rowGap = if (settings.compactRows) 4.dp else 8.dp
-    val maxRows = when {
-        compact -> 1
-        size.height < 150.dp -> 2
-        size.height < 210.dp -> 3
-        size.height < 300.dp -> 4
-        size.height < 400.dp -> 6
-        else -> 8
-    }
+    // Fit rows to the real height (header, font scale, capsule
+    // padding, date line) so the last row is never half-clipped.
+    // Birthday rows are always capsules, so assume capsule height
+    // whenever any visible item is a birthday.
+    val maxRows = maxWidgetRows(
+        heightDp = size.height.value,
+        showHeader = showHeader,
+        showDecor = settings.showDecor,
+        showDate = settings.showDate && !narrow,
+        capsuleRows = settings.rowStyle == RowStyle.CAPSULE ||
+            items.any { it.event.isBirthday },
+        compactRows = settings.compactRows,
+        fontScale = scale
+    )
 
     Box(
         modifier = GlanceModifier
@@ -280,7 +352,11 @@ private fun WidgetContent(
 
             if (items.isEmpty()) {
                 Text(
-                    text = if (compact) "暂无事项 🌸" else "暂无事项，点＋添加 🌸",
+                    text = if (showHeader && settings.showPlus) {
+                        "暂无事项，点＋添加 🌸"
+                    } else {
+                        "暂无事项 🌸"
+                    },
                     style = TextStyle(
                         color = palette.secondary,
                         fontSize = (15 * scale).sp

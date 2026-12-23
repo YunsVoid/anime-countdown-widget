@@ -210,6 +210,9 @@ object WidgetBackgroundImage {
     /** Longest edge kept for the crop screen / stored original. */
     private const val MAX_ORIGINAL_EDGE = 1600
 
+    /** Picked-file size cap; phone photos are far below this. */
+    private const val MAX_PICKED_BYTES = 40 * 1024 * 1024
+
     /**
      * Decodes a picked image for the crop screen (EXIF rotation
      * applied, longest edge <= 1600px). Returns bitmap to error:
@@ -222,7 +225,22 @@ object WidgetBackgroundImage {
      */
     fun decodePicked(context: Context, uri: Uri): Pair<Bitmap?, String?> {
         val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            // Read with a cap: a giant file must not OOM the app.
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_PICKED_BYTES) {
+                        return null to "这张图太大了，换一张小一点的试试"
+                    }
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "open picked image failed", e)
             null
