@@ -161,7 +161,9 @@ class ScheduleLogicTest {
         assertFalse(isSaneEpochDay(Long.MAX_VALUE))
         assertFalse(isSaneEpochDay(Long.MIN_VALUE))
         assertFalse(isSaneEpochDay(999999999999L))
-        assertFalse(isSaneEpochDay(0L)) // 1970: not a real backup date here
+        assertTrue(isSaneEpochDay(0L)) // 1970 is inside the sane 1900-2200 range
+        assertFalse(isSaneEpochDay(LocalDate.of(1899, 12, 31).toEpochDay()))
+        assertFalse(isSaneEpochDay(LocalDate.of(2201, 1, 1).toEpochDay()))
     }
 
     @Test
